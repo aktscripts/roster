@@ -1,0 +1,360 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <length> size: 19px;
+    in property <color> color: Theme.text;
+    width: size;
+    height: size;
+    colorize: color;
+}
+
+export component Label inherits Text {
+    font-size: 14px;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Heading inherits Label {
+    font-weight: 700;
+    letter-spacing: -0.025 * self.font-size;
+}
+
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> hover: area.has-hover && root.enabled;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    border-radius: 9px;
+    opacity: root.enabled ? 1 : 0.4;
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    @children
+
+    if keys.has-focus: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: parent.border-radius + 2px;
+        border-width: 2px;
+        border-color: Theme.focus;
+    }
+}
+
+export component IconButton inherits Press {
+    in property <image> icon;
+    in property <length> icon-size: 19px;
+    in property <color> tint: #c0c6dc;
+    in property <brush> base: transparent;
+    in property <brush> hover-base: #ffffff0e;
+    width: 34px;
+    height: 34px;
+    background: self.hover ? root.hover-base : root.base;
+
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        color: root.hover ? white : root.tint;
+    }
+}
+
+export component Button inherits Press {
+    in property <string> text;
+    in property <image> icon;
+    in property <length> icon-size: 19px;
+    in property <length> size: 14px;
+    in property <length> side: 16px;
+    in property <bool> primary;
+    in property <brush> base: #242838;
+    in property <brush> hover-base: #30364c;
+    in property <color> tint: Theme.text;
+    height: 40px;
+    label: root.text;
+    border-width: 1px;
+    border-color: root.primary ? transparent : #ffffff12;
+    background: root.primary ? (self.hover ? #6a7fff : #586ffc) : (self.hover ? root.hover-base : root.base);
+    min-width: content.preferred-width;
+
+    content := HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: 9px;
+        alignment: center;
+
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: root.icon-size;
+                color: root.tint;
+            }
+        }
+
+        if root.text != "": Label {
+            text: root.text;
+            font-size: root.size;
+            font-weight: 600;
+            color: root.tint;
+        }
+    }
+}
+
+export component BareButton inherits Press {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> icon-last;
+    in property <length> size: 13px;
+    in property <color> tint: #b4bfea;
+    in property <length> icon-size: 16px;
+    in property <length> gap: 4px;
+    height: 32px;
+    label: root.text;
+    background: self.hover ? #ffffff0e : transparent;
+    min-width: content.preferred-width;
+
+    content := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: root.gap;
+        alignment: center;
+
+        if !root.icon-last: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: root.icon-size;
+                color: root.hover ? white : root.tint;
+            }
+        }
+
+        Label {
+            text: root.text;
+            font-size: root.size;
+            font-weight: 600;
+            color: root.hover ? white : root.tint;
+        }
+
+        if root.icon-last: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: root.icon-size;
+                color: root.hover ? white : root.tint;
+            }
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <length> side: 12px;
+    in property <length> size: 14px;
+    out property <bool> focused: input.has-focus;
+    callback edited(string);
+    callback accepted();
+    callback escaped();
+    public function take-focus() {
+        input.focus();
+        input.select-all();
+    }
+
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+    accessible-value: root.text;
+    clip: true;
+
+    if input.text == "": Label {
+        x: root.side;
+        width: parent.width - 2 * root.side;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: root.size;
+        color: #969db4;
+    }
+
+    input := TextInput {
+        accessible-role: none;
+        x: root.side;
+        width: parent.width - 2 * root.side;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        font-size: root.size;
+        color: Theme.text;
+        selection-background-color: #586ffc;
+        selection-foreground-color: white;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.escaped();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component BoxField inherits VerticalLayout {
+    in property <string> title;
+    in-out property <string> text <=> field.text;
+    in property <string> placeholder;
+    callback accepted();
+    callback escaped();
+    public function take-focus() {
+        field.take-focus();
+    }
+    forward-focus: field;
+    spacing: 6px;
+
+    Label {
+        text: root.title;
+        font-size: 13px;
+        height: 19px;
+        color: #bdc4db;
+    }
+
+    field := Field {
+        height: 42px;
+        background: #11131e;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: self.focused ? #8996ff : #363c50;
+        placeholder: root.placeholder;
+        accepted => {
+            root.accepted();
+        }
+        escaped => {
+            root.escaped();
+        }
+    }
+}
+
+export component Tick inherits Rectangle {
+    in property <bool> checked;
+    width: 17px;
+    height: 17px;
+    border-radius: 3px;
+    background: root.checked ? #768aff : #3b3b3b;
+    border-width: root.checked ? 0px : 1px;
+    border-color: #858585;
+
+    if root.checked: Icon {
+        source: @image-url("icons/check.svg");
+        size: 15px;
+        color: #14162a;
+    }
+}
+
+export component TickRow inherits Press {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled();
+    height: 34px;
+    label: root.text;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    clicked => {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    HorizontalLayout {
+        padding-left: 4px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Tick {
+                checked: root.checked;
+            }
+        }
+
+        Label {
+            text: root.text;
+            color: #bdc4db;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component Scroll inherits Rectangle {
+    in-out property <length> position <=> flick.content-y;
+    private property <length> range: max(0px, content.preferred-height - root.height);
+    private property <length> thumb: max(36px, root.height * (root.height / max(1px, content.preferred-height)));
+    clip: true;
+
+    flick := Flickable {
+        interactive: false;
+        content-width: root.width;
+        content-height: max(root.height, content.preferred-height);
+
+        content := VerticalLayout {
+            width: root.width;
+            y: 0px;
+            alignment: start;
+            @children
+        }
+    }
+
+    if root.range > 1px: Rectangle {
+        x: root.width - 9px;
+        width: 9px;
+        height: root.height;
+
+        Rectangle {
+            x: 2px;
+            y: (root.height - root.thumb) * (-flick.content-y / root.range);
+            width: 5px;
+            height: root.thumb;
+            border-radius: 2.5px;
+            background: drag.has-hover || drag.pressed ? #586080 : #383d52;
+        }
+
+        drag := TouchArea {
+            private property <length> start;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    self.start = flick.content-y;
+                }
+            }
+            moved => {
+                flick.content-y = clamp(self.start - (self.mouse-y - self.pressed-y) * (root.range / max(1px, root.height - root.thumb)), -root.range, 0px);
+            }
+        }
+    }
+}

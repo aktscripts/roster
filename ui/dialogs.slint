@@ -1,0 +1,457 @@
+import { Theme } from "theme.slint";
+import { Icon, Label, Heading, Press, IconButton, Button, BoxField, Tick, TickRow, Scroll } from "widgets.slint";
+import { State, Dialog, Choice, GameRow } from "state.slint";
+import { Avatar, Thumb, Session } from "sidebar.slint";
+
+component IconRow inherits HorizontalLayout {
+    height: 48px;
+    padding-left: 4px;
+    spacing: 9px;
+
+    VerticalLayout {
+        alignment: center;
+        Image {
+            width: 36px;
+            height: 36px;
+            source: State.preview.width > 0 ? State.preview : State.app-icon;
+            image-fit: contain;
+        }
+    }
+    Label {
+        text: "App icon";
+        color: #bdc4db;
+        horizontal-stretch: 1;
+    }
+    if State.picture.width > 0: VerticalLayout {
+        alignment: center;
+        Button {
+            height: 34px;
+            size: 13px;
+            side: 13px;
+            text: "Use default";
+            clicked => {
+                State.default-icon();
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Button {
+            height: 34px;
+            size: 13px;
+            side: 13px;
+            text: "Choose picture";
+            clicked => {
+                State.choose-icon();
+            }
+        }
+    }
+}
+
+component UpdateRow inherits HorizontalLayout {
+    height: 48px;
+    padding-left: 4px;
+    spacing: 9px;
+
+    Label {
+        text: State.update-text;
+        color: #bdc4db;
+        horizontal-stretch: 1;
+    }
+    if State.update-button != "": VerticalLayout {
+        alignment: center;
+        Button {
+            height: 34px;
+            size: 13px;
+            side: 13px;
+            primary: State.update-ready;
+            text: State.update-button;
+            clicked => {
+                State.update();
+            }
+        }
+    }
+}
+
+component Picker inherits VerticalLayout {
+    private property <bool> open;
+    spacing: 6px;
+
+    Label {
+        text: "Game";
+        font-size: 13px;
+        height: 19px;
+        color: #bdc4db;
+    }
+
+    Press {
+        height: 42px;
+        label: "Game";
+        background: #11131e;
+        border-width: 1px;
+        border-color: root.open ? #8996ff : #363c50;
+        clicked => {
+            root.open = !root.open;
+        }
+        HorizontalLayout {
+            padding-left: 13px;
+            padding-right: 11px;
+            Label {
+                text: State.games[State.games-index];
+                horizontal-stretch: 1;
+                min-width: 0;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: @image-url("icons/chevron-down.svg");
+                    size: 16px;
+                }
+            }
+        }
+    }
+
+    if root.open: Rectangle {
+        height: min(5, State.games.length) * 36px + 10px;
+        background: #11131e;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: #363c50;
+        Scroll {
+            x: 5px;
+            y: 5px;
+            width: parent.width - 10px;
+            height: parent.height - 10px;
+            for name[index] in State.games: Press {
+                height: 36px;
+                label: name;
+                background: index == State.games-index ? #282f4c : self.hover ? #ffffff0e : transparent;
+                clicked => {
+                    State.games-index = index;
+                    root.open = false;
+                }
+                Label {
+                    x: 9px;
+                    width: parent.width - 18px;
+                    text: name;
+                }
+            }
+        }
+    }
+}
+
+component ChoiceRow inherits Press {
+    in property <Choice> choice;
+    in property <bool> last;
+    height: 62px;
+    label: root.choice.name;
+    border-radius: 10px;
+    accessible-role: checkbox;
+    accessible-checked: root.choice.checked;
+    background: root.choice.checked ? #282f4c : self.hover ? #ffffff0a : transparent;
+    clicked => {
+        State.toggle-choice(root.choice.account);
+    }
+
+    if !root.choice.checked: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Tick {
+                checked: root.choice.checked;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                source: root.choice.avatar;
+                size: 37px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Heading {
+                text: root.choice.name;
+                font-size: 15px;
+                height: 21px;
+                min-width: 0;
+                color: root.choice.checked ? white : #bdc4db;
+            }
+            Label {
+                text: root.choice.detail;
+                font-size: 13px;
+                height: 19px;
+                min-width: 0;
+                color: Theme.sub;
+            }
+        }
+    }
+}
+
+component HistoryRow inherits Rectangle {
+    in property <GameRow> entry;
+    height: 69px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+    Press {
+        label: root.entry.name;
+        background: self.hover ? #ffffff08 : transparent;
+        clicked => {
+            State.close-dialog();
+            State.pick(root.entry.game);
+        }
+    }
+    HorizontalLayout {
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Thumb {
+                source: root.entry.icon;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Heading {
+                text: root.entry.name;
+                height: 20px;
+                min-width: 0;
+            }
+            Label {
+                text: root.entry.when + " · " + root.entry.length;
+                font-size: 13px;
+                height: 19px;
+                min-width: 0;
+                color: Theme.sub;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                border-radius: 17px;
+                label: "Play " + root.entry.name;
+                icon: @image-url("icons/play.svg");
+                icon-size: 15px;
+                tint: #dae0f6;
+                base: #ffffff0c;
+                hover-base: #586ffc;
+                clicked => {
+                    State.close-dialog();
+                    State.play(root.entry.game);
+                }
+            }
+        }
+    }
+}
+
+component DangerButton inherits Button {
+    tint: self.hover ? #ff9f9f : #ffada9;
+    hover-base: #472832;
+    icon: @image-url("icons/trash2.svg");
+}
+
+component Note inherits Text {
+    font-size: 14px;
+    color: Theme.sub;
+    wrap: word-wrap;
+}
+
+export component Dialogs inherits Rectangle {
+    private property <bool> list: State.dialog == Dialog.history || State.dialog == Dialog.sessions;
+    in property <length> bar;
+
+    Image {
+        width: root.width;
+        height: root.height;
+        source: State.backdrop;
+        image-fit: fill;
+    }
+
+    Rectangle {
+        background: #050713ad;
+    }
+
+    TouchArea {
+        y: root.bar;
+        height: root.height - root.bar;
+    }
+
+    keys := FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                State.close-dialog();
+                return accept;
+            }
+            if (event.text == Key.Return && State.dialog-ok != "" && State.dialog != Dialog.blocked) {
+                State.submit();
+                return accept;
+            }
+            return accept;
+        }
+    }
+
+    Rectangle {
+        width: min(460px, root.width * 0.94);
+        height: min(body.preferred-height + 2px, root.height * 0.92);
+        border-radius: 17px;
+        border-width: 1px;
+        border-color: #3a4055;
+        background: #191c29;
+
+        TouchArea { }
+
+        Scroll {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+
+            body := VerticalLayout {
+                padding: 23px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    height: 34px;
+                    Heading {
+                        text: State.dialog-title;
+                        font-size: 21px;
+                        horizontal-stretch: 1;
+                        min-width: 0;
+                    }
+                    IconButton {
+                        label: "Close";
+                        icon: @image-url("icons/x.svg");
+                        clicked => {
+                            State.close-dialog();
+                        }
+                    }
+                }
+
+                if State.dialog-text != "": Note {
+                    text: State.dialog-text;
+                }
+
+                if (State.dialog == Dialog.multi && State.flag-b) || State.dialog == Dialog.server: Picker { }
+
+                if State.dialog == Dialog.multi: VerticalLayout {
+                    spacing: 5px;
+                    Label {
+                        text: "Choose accounts";
+                        font-size: 13px;
+                        height: 19px;
+                        color: #bdc4db;
+                    }
+                    for choice in State.choices: ChoiceRow {
+                        choice: choice;
+                    }
+                    if State.flag-b: TickRow {
+                        text: "Join the same server";
+                        checked <=> State.flag-a;
+                    }
+                }
+
+                if State.dialog == Dialog.account || State.dialog == Dialog.server: BoxField {
+                    title: State.dialog == Dialog.account ? "Nickname" : "Server name";
+                    placeholder: State.dialog == Dialog.account ? "Main" : "Friends only";
+                    text <=> State.field-a;
+                    accepted => {
+                        State.submit();
+                    }
+                    escaped => {
+                        State.close-dialog();
+                    }
+                    init => {
+                        self.take-focus();
+                    }
+                }
+
+                if State.dialog == Dialog.server: BoxField {
+                    title: "Private server link (optional)";
+                    placeholder: "https://www.roblox.com/share?code=…";
+                    text <=> State.field-b;
+                    accepted => {
+                        State.submit();
+                    }
+                    escaped => {
+                        State.close-dialog();
+                    }
+                }
+
+                if State.dialog == Dialog.history: VerticalLayout {
+                    for row in State.history: HistoryRow {
+                        entry: row;
+                    }
+                    if State.history.length == 0: Note {
+                        text: "No games played yet.";
+                    }
+                }
+
+                if State.dialog == Dialog.sessions: VerticalLayout {
+                    spacing: 9px;
+                    for row in State.sessions: Session {
+                        entry: row;
+                    }
+                    if State.sessions.length == 0: Note {
+                        text: "No games running.";
+                    }
+                }
+
+                if State.dialog == Dialog.settings: VerticalLayout {
+                    spacing: 6px;
+                    TickRow {
+                        text: "Compact account list";
+                        checked <=> State.flag-a;
+                    }
+                    TickRow {
+                        text: "Keep running in the tray when closed";
+                        checked <=> State.flag-b;
+                    }
+                    IconRow { }
+                    UpdateRow { }
+                    Note {
+                        text: "Press Ctrl K to find an account, or Alt and a number to switch.";
+                    }
+                }
+
+                if State.dialog-edit && State.dialog == Dialog.account: DangerButton {
+                    text: "Remove account";
+                    clicked => {
+                        State.remove-account();
+                    }
+                }
+
+                if State.dialog-edit && State.dialog == Dialog.server: DangerButton {
+                    text: "Unpin server";
+                    clicked => {
+                        State.remove-server();
+                    }
+                }
+
+                if State.dialog-ok != "": Button {
+                    primary: true;
+                    text: State.dialog-ok;
+                    enabled: State.dialog != Dialog.multi || State.chosen > 0;
+                    clicked => {
+                        State.submit();
+                    }
+                }
+            }
+        }
+    }
+}

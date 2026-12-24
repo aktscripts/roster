@@ -1,0 +1,424 @@
+import { Theme } from "theme.slint";
+import { Icon, Label, Heading, Press, IconButton, Button, Field } from "widgets.slint";
+import { State, Dialog, AccountRow, SessionRow, GameRow, ServerRow, Choice } from "state.slint";
+import { Sidebar } from "sidebar.slint";
+import { Home } from "home.slint";
+import { Dialogs } from "dialogs.slint";
+
+export { State, Dialog, AccountRow, SessionRow, GameRow, ServerRow, Choice }
+
+component Tab inherits Press {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> current;
+    in property <length> size: 15px;
+    label: root.text;
+    border-radius: 0;
+    min-width: content.preferred-width;
+    accessible-role: tab;
+
+    content := HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.current ? #fafbff : root.hover ? white : Theme.sub;
+            }
+        }
+        Label {
+            text: root.text;
+            font-size: root.size;
+            font-weight: 600;
+            color: root.current ? #fafbff : root.hover ? white : Theme.sub;
+        }
+    }
+
+    if root.current: Rectangle {
+        y: parent.height - 2px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #7b8aff;
+    }
+}
+
+component WindowButton inherits Press {
+    in property <image> icon;
+    in property <brush> hover-base: #ffffff14;
+    width: 46px;
+    border-radius: 0;
+    background: self.hover ? root.hover-base : transparent;
+    Icon {
+        source: root.icon;
+        size: 16px;
+        color: root.hover ? white : #c0c6dc;
+    }
+}
+
+export component AppWindow inherits Window {
+    private property <bool> tight: root.height <= 820px;
+    private property <length> bar: root.tight ? 40px : 46px;
+    private property <length> side: clamp(root.width * 0.235, 280px, 365px);
+    private property <length> pad: clamp(root.width * 0.025, 22px, 46px);
+    private property <length> tools: root.tight ? 59px : 69px;
+
+    title: "Roster";
+    icon: State.app-icon;
+    no-frame: true;
+    resize-border-width: root.maximized ? 0px : 5px;
+    preferred-width: 1280px;
+    preferred-height: 832px;
+    min-width: 820px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+
+    public function find() {
+        sidebar.find();
+    }
+
+    forward-focus: keys;
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if (State.dialog != Dialog.none) {
+                return reject;
+            }
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                sidebar.find();
+                return accept;
+            }
+            if (event.modifiers.alt && event.text.to-float() >= 1 && event.text.to-float() <= 9) {
+                State.switch-account(event.text.to-float() - 1);
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            Rectangle {
+                height: root.bar;
+                background: Theme.title;
+
+                WindowMoveArea {
+                    TouchArea {
+                        double-clicked => {
+                            State.maximize();
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 21px;
+                    padding-bottom: 1px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: State.logo.width > 0 ? State.logo : @image-url("icons/logo.svg");
+                            width: 23px;
+                            height: 23px;
+                        }
+                    }
+                    Label {
+                        text: "Roster";
+                        font-size: 18px;
+                        font-weight: 700;
+                        letter-spacing: -0.45px;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+            }
+
+            HorizontalLayout {
+                sidebar := Sidebar {
+                    width: root.side;
+                    tight: root.tight;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+
+                    Rectangle {
+                        height: root.tools;
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: root.pad;
+                            padding-right: root.pad;
+                            spacing: root.width <= 1190px ? 10px : 22px;
+
+                            HorizontalLayout {
+                                spacing: root.width <= 1190px ? 15px : 23px;
+                                Tab {
+                                    text: "Home";
+                                    icon: @image-url("icons/house.svg");
+                                    current: !State.web;
+                                    size: root.width <= 1190px ? 14px : 15px;
+                                    clicked => {
+                                        State.tab(false);
+                                    }
+                                }
+                                Tab {
+                                    text: "Roblox";
+                                    icon: @image-url("icons/globe.svg");
+                                    current: State.web;
+                                    size: root.width <= 1190px ? 14px : 15px;
+                                    clicked => {
+                                        State.tab(true);
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+
+                            if root.width > 1060px: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: min(335px, root.width - root.side - 2 * root.pad - 380px);
+                                    height: 40px;
+                                    background: #191c28;
+                                    border-radius: 9px;
+                                    border-width: 1px;
+                                    border-color: link.focused ? #8996ff : #303444;
+
+                                    HorizontalLayout {
+                                        padding-left: 14px;
+                                        padding-right: 5px;
+                                        spacing: 9px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Icon {
+                                                source: @image-url("icons/link2.svg");
+                                                color: #aab1ca;
+                                            }
+                                        }
+                                        link := Field {
+                                            horizontal-stretch: 1;
+                                            side: 0px;
+                                            size: 13px;
+                                            placeholder: "Paste game or server link";
+                                            accepted => {
+                                                State.open-link(self.text);
+                                                self.text = "";
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                width: 30px;
+                                                height: 30px;
+                                                label: "Launch from link";
+                                                icon: @image-url("icons/arrow-right.svg");
+                                                clicked => {
+                                                    State.open-link(link.text);
+                                                    link.text = "";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: "Multi-launch";
+                                    icon: @image-url("icons/users-round.svg");
+                                    base: #282e4a;
+                                    hover-base: #363f64;
+                                    tint: #d5daff;
+                                    border-color: #3c4467;
+                                    clicked => {
+                                        State.multi(State.game);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if State.has-account && !State.web: Home {
+                        vertical-stretch: 1;
+                        space: root.width - root.side;
+                        window-width: root.width;
+                        window-height: root.height;
+                        pad: root.pad;
+                    }
+
+                    if State.has-account && State.web: Rectangle {
+                        vertical-stretch: 1;
+                        init => {
+                            State.web-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                        }
+                        changed width => {
+                            State.web-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                        }
+                        changed height => {
+                            State.web-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                        }
+                        changed absolute-position => {
+                            State.web-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                        }
+                        Label {
+                            text: State.web-status;
+                            color: Theme.sub;
+                        }
+                    }
+
+                    if !State.has-account: Rectangle {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            Image {
+                                height: 64px;
+                                source: State.large-logo.width > 0 ? State.large-logo : @image-url("icons/logo.svg");
+                                image-fit: contain;
+                            }
+                            Heading {
+                                text: "Add your first account";
+                                font-size: 30px;
+                                height: 48px;
+                                horizontal-alignment: center;
+                            }
+                            Label {
+                                text: "You sign in on roblox.com. Roster never sees your password.";
+                                height: 22px;
+                                horizontal-alignment: center;
+                                color: Theme.sub;
+                            }
+                            HorizontalLayout {
+                                padding-top: 14px;
+                                alignment: center;
+                                Button {
+                                    primary: true;
+                                    height: 44px;
+                                    side: 22px;
+                                    size: 15px;
+                                    text: "Add account";
+                                    icon: @image-url("icons/plus.svg");
+                                    clicked => {
+                                        State.add-account();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if State.dialog != Dialog.none: Dialogs {
+        bar: root.bar;
+    }
+
+    HorizontalLayout {
+        x: root.width - self.width;
+        y: 0px;
+        width: self.preferred-width;
+        height: root.bar - 1px;
+
+        if State.update-ready && State.dialog == Dialog.none: VerticalLayout {
+            alignment: center;
+            padding-right: 8px;
+            Button {
+                height: 28px;
+                size: 13px;
+                side: 12px;
+                primary: true;
+                text: "Update";
+                clicked => {
+                    State.update();
+                }
+            }
+        }
+        WindowButton {
+            label: "Minimise";
+            icon: @image-url("icons/minimize.svg");
+            clicked => {
+                State.minimize();
+            }
+        }
+        WindowButton {
+            label: root.maximized ? "Restore" : "Maximise";
+            icon: root.maximized ? @image-url("icons/restore.svg") : @image-url("icons/maximize.svg");
+            clicked => {
+                State.maximize();
+            }
+        }
+        WindowButton {
+            label: "Close";
+            icon: @image-url("icons/x.svg");
+            hover-base: #c42b3c;
+            clicked => {
+                State.close();
+            }
+        }
+    }
+
+    if State.toast != "": Rectangle {
+        y: State.web && State.dialog == Dialog.none ? root.bar + (root.tools - self.height) / 2 : root.height - self.height - 28px;
+        width: min(note.preferred-width + 38px, root.width - 40px);
+        height: 44px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #535e80;
+        background: #31374d;
+        note := Label {
+            width: parent.width - 36px;
+            horizontal-alignment: center;
+            text: State.toast;
+            accessible-role: text;
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    callback open();
+    callback quit();
+    in property <image> picture;
+    icon: root.picture.width > 0 ? root.picture : @image-url("icons/app.svg");
+    tooltip: "Roster";
+    clicked => {
+        root.open();
+    }
+
+    Menu {
+        MenuItem {
+            title: "Open Roster";
+            activated => {
+                root.open();
+            }
+        }
+        MenuItem {
+            title: "Quit";
+            activated => {
+                root.quit();
+            }
+        }
+    }
+}

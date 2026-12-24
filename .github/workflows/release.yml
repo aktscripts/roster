@@ -1,0 +1,68 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $package = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0]
+          "version=$($package.version)" >> $env:GITHUB_OUTPUT
+      - name: Update Rust
+        run: rustup update stable --no-self-update
+      - name: Test
+        run: cargo test
+      - name: Build
+        run: cargo build --release
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $inno = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          choco upgrade innosetup --yes --no-progress
+          & $inno "/DVersion=${{ steps.version.outputs.version }}" installer\roster.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: target/installer/RosterSetup.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - name: Publish if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is already released. Raise the version in Cargo.toml to release again."
+          else
+            gh release create "$TAG" RosterSetup.exe --target "$GITHUB_SHA" --title "Roster ${TAG#v}" --generate-notes
+          fi

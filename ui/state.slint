@@ -1,0 +1,130 @@
+export enum Dialog { none, multi, server, account, remove, history, sessions, settings, link, confirm, message, blocked }
+
+export struct AccountRow {
+    index: int,
+    name: string,
+    user: string,
+    avatar: image,
+    live: bool,
+    selected: bool,
+}
+
+export struct SessionRow {
+    account: int,
+    name: string,
+    game: string,
+    time: string,
+    icon: image,
+    own: bool,
+}
+
+export struct GameRow {
+    game: string,
+    name: string,
+    when: string,
+    length: string,
+    icon: image,
+    playing: bool,
+    active: bool,
+}
+
+export struct ServerRow {
+    index: int,
+    name: string,
+    game: string,
+    icon: image,
+}
+
+export struct Choice {
+    account: int,
+    name: string,
+    detail: string,
+    avatar: image,
+    checked: bool,
+}
+
+export global State {
+    in property <image> picture;
+    in property <image> preview;
+    in property <image> logo;
+    in property <image> large-logo;
+    out property <image> app-icon: root.picture.width > 0 ? root.picture : @image-url("icons/app.svg");
+    callback choose-icon();
+    callback default-icon();
+    in property <string> update-text;
+    in property <string> update-button;
+    in property <bool> update-ready;
+    callback update();
+    in property <image> backdrop;
+    in property <[AccountRow]> accounts;
+    in property <[SessionRow]> sessions;
+    in property <bool> has-account;
+
+    in property <string> name;
+    in property <string> user;
+    in property <image> avatar;
+    in property <image> hero;
+    in property <string> game;
+    in property <string> game-name;
+    in property <string> game-info;
+    in property <bool> game-playing;
+    in property <bool> game-pinned;
+    in property <[GameRow]> recent;
+    in property <[GameRow]> history;
+    in property <[ServerRow]> servers;
+    in-out property <string> notes;
+    in property <string> notes-status;
+
+    in-out property <bool> web;
+    in property <string> web-status;
+    in property <bool> compact;
+    in property <string> toast;
+
+    in-out property <Dialog> dialog;
+    in-out property <string> dialog-title;
+    in-out property <string> dialog-text;
+    in-out property <string> dialog-ok;
+    in-out property <bool> dialog-edit;
+    in-out property <string> field-a;
+    in-out property <string> field-b;
+    in property <[string]> games;
+    in-out property <int> games-index;
+    in-out property <[Choice]> choices;
+    in-out property <int> chosen;
+    in-out property <bool> flag-a;
+    in-out property <bool> flag-b;
+
+    callback search(string);
+    callback search-enter();
+    callback switch-account(int);
+    callback add-account();
+    callback edit-account(int);
+    callback remove-account();
+    callback pick(string);
+    callback play(string);
+    callback stop(int);
+    callback stop-own();
+    callback join(int);
+    callback multi(string);
+    callback invite(int);
+    callback pin(string);
+    callback add-server();
+    callback edit-server(int);
+    callback remove-server();
+    callback join-server(int);
+    callback open-link(string);
+    callback show-history();
+    callback show-sessions();
+    callback show-settings();
+    callback notes-edited(string);
+    callback tab(bool);
+    callback toggle-choice(int);
+    callback submit();
+    callback close-dialog();
+    callback hero-size(length, length);
+    callback web-area(length, length, length, length);
+
+    callback minimize();
+    callback maximize();
+    callback close();
+}

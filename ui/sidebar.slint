@@ -1,0 +1,422 @@
+import { Theme } from "theme.slint";
+import { Icon, Label, Heading, Press, IconButton, Button, BareButton, Field, Scroll } from "widgets.slint";
+import { State, AccountRow, SessionRow } from "state.slint";
+
+export component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <bool> live;
+    in property <length> size: 46px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: #30364c;
+
+    if root.source.width == 0: Icon {
+        source: @image-url("icons/user-round.svg");
+        size: root.size * 0.5;
+        color: Theme.sub;
+    }
+
+    Image {
+        source: root.source;
+        width: 100%;
+        height: 100%;
+    }
+
+    if root.live: Rectangle {
+        x: parent.width - 16px;
+        y: parent.height - 16px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #141622;
+
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.green;
+        }
+    }
+}
+
+export component Thumb inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 44px;
+    width: root.size;
+    height: root.size;
+    border-radius: 8px;
+    background: root.source.width == 0 ? #30364c : transparent;
+
+    Image {
+        source: root.source;
+        width: 100%;
+        height: 100%;
+    }
+}
+
+component Account inherits Rectangle {
+    in property <AccountRow> entry;
+    in property <bool> tight;
+    private property <length> pad-y: State.compact ? 7px : root.tight ? 9px : 13px;
+    height: (State.compact ? 42px : 46px) + 2 * root.pad-y + 2px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: root.entry.selected ? #414b7c : transparent;
+    background: root.entry.selected ? @linear-gradient(100deg, #2b335b 0%, #232944 100%) : press.hover || more.hover ? #1d202e : transparent;
+
+    if root.entry.selected: Rectangle {
+        x: 0;
+        width: 4px;
+        height: root.height * 0.62;
+        border-top-right-radius: 4px;
+        border-bottom-right-radius: 4px;
+        background: #8492ff;
+    }
+
+    press := Press {
+        label: root.entry.name;
+        border-radius: 11px;
+        clicked => {
+            State.switch-account(root.entry.index);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 11px;
+        spacing: 13px;
+
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                source: root.entry.avatar;
+                live: root.entry.live;
+                size: State.compact ? 34px : 46px;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Heading {
+                text: root.entry.name;
+                font-size: 16px;
+                height: 22px;
+                min-width: 0;
+            }
+            Label {
+                text: root.entry.user;
+                font-size: 13px;
+                height: 18px;
+                min-width: 0;
+                color: root.entry.selected ? #c2c8e1 : Theme.sub;
+            }
+        }
+
+        if root.entry.selected: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("icons/check.svg");
+                color: #b6c1ff;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            more := IconButton {
+                label: "Manage " + root.entry.name;
+                icon: @image-url("icons/ellipsis.svg");
+                clicked => {
+                    State.edit-account(root.entry.index);
+                }
+            }
+        }
+    }
+}
+
+export component Session inherits Rectangle {
+    in property <SessionRow> entry;
+    height: 118px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: #2b3041;
+    background: #1d202e;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 13px;
+
+        HorizontalLayout {
+            height: 44px;
+            spacing: 10px;
+            Thumb {
+                source: root.entry.icon;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Heading {
+                    text: root.entry.game;
+                    font-size: 15px;
+                    height: 22px;
+                    min-width: 0;
+                }
+                Label {
+                    text: root.entry.name + " · " + root.entry.time;
+                    font-size: 13px;
+                    height: 19px;
+                    min-width: 0;
+                    color: Theme.sub;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 33px;
+            spacing: 8px;
+            Button {
+                horizontal-stretch: 1;
+                height: 33px;
+                size: 13px;
+                base: #2b3045;
+                text: root.entry.own ? "Invite accounts" : "Join as " + State.name;
+                icon: root.entry.own ? @image-url("icons/users-round.svg") : @image-url("icons/arrow-up-right.svg");
+                clicked => {
+                    if (root.entry.own) {
+                        State.invite(root.entry.account);
+                    } else {
+                        State.join(root.entry.account);
+                    }
+                }
+            }
+            IconButton {
+                height: 33px;
+                label: "Stop " + root.entry.name + "'s game";
+                icon: @image-url("icons/square.svg");
+                icon-size: 12px;
+                border-width: 1px;
+                border-color: #373c4c;
+                hover-base: #472832;
+                clicked => {
+                    State.stop(root.entry.account);
+                }
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <bool> tight;
+    background: Theme.side;
+
+    public function find() {
+        search.take-focus();
+    }
+
+    VerticalLayout {
+        padding-right: 1px;
+
+        HorizontalLayout {
+            height: (root.tight ? 26px : 40px) + 35px;
+            padding-left: 21px;
+            padding-right: 21px;
+            padding-top: root.tight ? 14px : 22px;
+            padding-bottom: root.tight ? 12px : 18px;
+            Heading {
+                text: "Accounts";
+                font-size: 24px;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                label: "Add account";
+                icon: @image-url("icons/plus.svg");
+                tint: white;
+                base: #212433;
+                hover-base: #2b2f42;
+                border-width: 1px;
+                border-color: #393d50;
+                clicked => {
+                    State.add-account();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 19px;
+            padding-right: 19px;
+            padding-bottom: root.tight ? 12px : 18px;
+            height: 41px + (root.tight ? 12px : 18px);
+            Rectangle {
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: search.focused ? #8996ff : #313546;
+                background: #1b1e2b;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 11px;
+                    spacing: 9px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: @image-url("icons/search.svg");
+                            color: Theme.sub;
+                        }
+                    }
+                    search := Field {
+                        horizontal-stretch: 1;
+                        side: 0px;
+                        placeholder: "Find account";
+                        edited(text) => {
+                            State.search(text);
+                        }
+                        accepted => {
+                            State.search-enter();
+                            self.text = "";
+                            State.search("");
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 20px;
+                            width: key.preferred-width + 14px;
+                            border-radius: 5px;
+                            border-width: 1px;
+                            border-color: #3b3f50;
+                            key := Label {
+                                text: "Ctrl K";
+                                font-size: 12px;
+                                color: #abb1c4;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Scroll {
+            vertical-stretch: 1;
+
+            for row in State.accounts: VerticalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                padding-bottom: 6px;
+                Account {
+                    entry: row;
+                    tight: root.tight;
+                }
+            }
+
+            if State.has-account && State.accounts.length == 0: Label {
+                height: 64px;
+                horizontal-alignment: center;
+                text: "No matching accounts";
+                color: #afb6cb;
+            }
+
+            VerticalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                padding-top: root.tight ? 12px : 20px;
+                padding-bottom: 12px;
+                spacing: 9px;
+
+                HorizontalLayout {
+                    height: 26px;
+                    padding-left: 2px;
+                    padding-bottom: 4px;
+                    spacing: 9px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: State.sessions.length > 0 ? Theme.green : #50566b;
+                        }
+                    }
+                    Heading {
+                        text: "Playing now";
+                        font-size: 15px;
+                        letter-spacing: -0.15px;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: count.preferred-width + 14px;
+                            height: 19px;
+                            border-radius: 6px;
+                            background: #282c3b;
+                            count := Label {
+                                text: State.sessions.length;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: #c4c9dc;
+                            }
+                        }
+                    }
+                }
+
+                for row in State.sessions: Session {
+                    entry: row;
+                }
+
+                if State.sessions.length == 0: Label {
+                    height: 56px;
+                    horizontal-alignment: center;
+                    text: "No games running";
+                    color: #afb6cb;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            height: 60px;
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                BareButton {
+                    text: "Settings";
+                    icon: @image-url("icons/settings.svg");
+                    icon-size: 19px;
+                    size: 14px;
+                    gap: 9px;
+                    height: 38px;
+                    tint: #c9cede;
+                    clicked => {
+                        State.show-settings();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                BareButton {
+                    text: "Sessions";
+                    icon: @image-url("icons/monitor-play.svg");
+                    height: 38px;
+                    tint: #aab1c9;
+                    clicked => {
+                        State.show-sessions();
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+}

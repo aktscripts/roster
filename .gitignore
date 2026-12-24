@@ -1,0 +1,10 @@
+/target
+/.vs
+/.vscode
+/.idea
+.env
+*.log
+*.pdb
+roster.json
+Thumbs.db
+desktop.ini

@@ -1,0 +1,550 @@
+import { Theme } from "theme.slint";
+import { Icon, Label, Heading, Press, IconButton, Button, BareButton, Scroll } from "widgets.slint";
+import { State, GameRow, ServerRow } from "state.slint";
+import { Avatar, Thumb } from "sidebar.slint";
+
+component Hero inherits Rectangle {
+    in property <length> window-width;
+    in property <length> pad: clamp(root.window-width * 0.0235, 22px, 40px);
+    in property <length> title-size: 50px;
+    in property <length> control: 44px;
+    border-radius: 17px;
+    background: #191927;
+
+    init => {
+        State.hero-size(self.width, self.height);
+    }
+    changed width => {
+        State.hero-size(self.width, self.height);
+    }
+    changed height => {
+        State.hero-size(self.width, self.height);
+    }
+
+    Image {
+        source: State.hero;
+        width: 100%;
+        height: 100%;
+        image-fit: fill;
+    }
+
+    VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        alignment: center;
+
+        HorizontalLayout {
+            height: 26px;
+            spacing: 7px;
+            alignment: start;
+            Avatar {
+                source: State.avatar;
+                size: 26px;
+            }
+            Label {
+                text: State.name;
+                font-size: 13px;
+                font-weight: 600;
+                color: #d6daf2;
+            }
+            Label {
+                text: "·";
+                font-size: 13px;
+                color: Theme.sub;
+            }
+            Label {
+                text: State.user;
+                font-size: 13px;
+                font-weight: 600;
+                color: #d6daf2;
+            }
+        }
+
+        Rectangle {
+            height: 14px + root.title-size * 1.07 + 10px;
+            Heading {
+                x: 0;
+                y: 14px - root.title-size * 0.2;
+                width: min(self.preferred-width, parent.width * 0.71);
+                height: root.title-size * 1.47;
+                text: State.game-name;
+                font-size: root.title-size;
+                letter-spacing: -0.048 * root.title-size;
+            }
+        }
+
+        HorizontalLayout {
+            height: 20px;
+            spacing: 7px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: @image-url("icons/clock3.svg");
+                    size: 16px;
+                    color: #d0d1df;
+                }
+            }
+            Label {
+                text: State.game-info;
+                color: #d0d1df;
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: clamp(root.height * 0.11, 21px, 38px);
+            height: root.control + clamp(root.height * 0.11, 21px, 38px);
+            spacing: 10px;
+            alignment: start;
+
+            if State.game == "": Button {
+                primary: true;
+                height: root.control;
+                side: 22px;
+                size: 15px;
+                text: "Browse Roblox";
+                icon: @image-url("icons/globe.svg");
+                clicked => {
+                    State.tab(true);
+                }
+            }
+
+            if State.game != "" && !State.game-playing: Button {
+                primary: true;
+                height: root.control;
+                side: 22px;
+                size: 15px;
+                text: "Play as " + State.name;
+                icon: @image-url("icons/play.svg");
+                clicked => {
+                    State.play(State.game);
+                }
+            }
+
+            if State.game-playing: Button {
+                height: root.control;
+                side: 22px;
+                size: 15px;
+                text: "Stop game";
+                icon: @image-url("icons/square.svg");
+                clicked => {
+                    State.stop-own();
+                }
+            }
+
+            if State.game != "": IconButton {
+                width: root.control;
+                height: root.control;
+                border-width: 1px;
+                border-color: #ffffff20;
+                label: State.game-pinned ? "Manage pinned server" : "Pin server";
+                icon: @image-url("icons/pin.svg");
+                tint: State.game-pinned ? #b6c0ff : white;
+                base: State.game-pinned ? #394372 : #ffffff14;
+                hover-base: #ffffff29;
+                clicked => {
+                    State.pin(State.game);
+                }
+            }
+
+            if State.game != "": IconButton {
+                width: root.control;
+                height: root.control;
+                border-width: 1px;
+                border-color: #ffffff20;
+                label: "Launch with other accounts";
+                icon: @image-url("icons/users-round.svg");
+                tint: white;
+                base: #ffffff14;
+                hover-base: #ffffff29;
+                clicked => {
+                    State.multi(State.game);
+                }
+            }
+        }
+    }
+}
+
+component Game inherits Rectangle {
+    in property <GameRow> entry;
+    in property <length> thumb: 61px;
+    in property <length> pad: 13px;
+    in property <length> round: 34px;
+    in property <length> title-size: 15px;
+    height: root.thumb + 2 * root.pad + 2px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: root.entry.active ? #6675ca : #292d3e;
+    background: root.entry.active ? #222741 : press.hover ? #202435 : Theme.panel;
+
+    press := Press {
+        label: root.entry.name;
+        border-radius: 13px;
+        clicked => {
+            State.pick(root.entry.game);
+        }
+    }
+
+    HorizontalLayout {
+        padding: root.pad + 1px;
+        spacing: 13px;
+        Thumb {
+            source: root.entry.icon;
+            size: root.thumb;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Heading {
+                text: root.entry.name;
+                font-size: root.title-size;
+                height: 22px;
+                min-width: 0;
+            }
+            Label {
+                text: root.entry.when;
+                font-size: 13px;
+                height: 19px;
+                min-width: 0;
+                color: Theme.sub;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: root.round;
+                height: root.round;
+                border-radius: root.round / 2;
+                label: (root.entry.playing ? "Stop " : "Play ") + root.entry.name;
+                icon: root.entry.playing ? @image-url("icons/square.svg") : @image-url("icons/play.svg");
+                icon-size: 15px;
+                tint: #dae0f6;
+                base: #ffffff0c;
+                hover-base: #586ffc;
+                clicked => {
+                    if (root.entry.playing) {
+                        State.stop-own();
+                    } else {
+                        State.play(root.entry.game);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Server inherits Rectangle {
+    in property <ServerRow> entry;
+    in property <bool> first;
+    in property <length> pad-y: 13px;
+    height: 44px + 2 * root.pad-y + (root.first ? 0px : 1px);
+
+    if !root.first: Rectangle {
+        y: 0;
+        height: 1px;
+        background: #2c3040;
+    }
+
+    HorizontalLayout {
+        padding-left: 17px;
+        padding-right: 17px;
+        spacing: 13px;
+        VerticalLayout {
+            alignment: center;
+            Thumb {
+                source: root.entry.icon;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Heading {
+                text: root.entry.name;
+                font-size: 15px;
+                height: 21px;
+                min-width: 0;
+            }
+            Label {
+                text: root.entry.game;
+                font-size: 13px;
+                height: 19px;
+                min-width: 0;
+                color: Theme.sub;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Join";
+                label: "Join " + root.entry.name;
+                height: 32px;
+                size: 13px;
+                side: 13px;
+                base: #292e42;
+                clicked => {
+                    State.join-server(root.entry.index);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: 26px;
+                label: "Manage " + root.entry.name;
+                icon: @image-url("icons/ellipsis.svg");
+                icon-size: 17px;
+                clicked => {
+                    State.edit-server(root.entry.index);
+                }
+            }
+        }
+    }
+}
+
+component SectionTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> tight;
+    height: 30px + (root.tight ? 26px : 38px);
+    padding-top: root.tight ? 16px : 24px;
+    padding-bottom: root.tight ? 10px : 14px;
+    Heading {
+        text: root.text;
+        font-size: 21px;
+        horizontal-stretch: 1;
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component Servers inherits VerticalLayout {
+    in property <bool> tight;
+    alignment: start;
+    SectionTitle {
+        text: "Pinned servers";
+        tight: root.tight;
+        BareButton {
+            text: "Add server";
+            icon: @image-url("icons/plus.svg");
+            clicked => {
+                State.add-server();
+            }
+        }
+    }
+    Rectangle {
+        background: Theme.panel;
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: #2a2e40;
+        VerticalLayout {
+            padding: 1px;
+            for row[index] in State.servers: Server {
+                entry: row;
+                first: index == 0;
+                pad-y: root.tight ? 10px : 13px;
+            }
+            if State.servers.length == 0: Label {
+                height: 64px;
+                horizontal-alignment: center;
+                text: "Pin a server for " + State.name + ".";
+                color: #afb6cb;
+            }
+        }
+    }
+}
+
+component Notes inherits VerticalLayout {
+    in property <bool> tight;
+    SectionTitle {
+        text: "Account notes";
+        tight: root.tight;
+        HorizontalLayout {
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: @image-url("icons/user-round.svg");
+                    size: 16px;
+                    color: Theme.sub;
+                }
+            }
+            Label {
+                text: State.name;
+                font-size: 13px;
+                color: Theme.sub;
+            }
+        }
+    }
+    Rectangle {
+        min-height: root.tight ? 125px : 144px;
+        vertical-stretch: 1;
+        background: Theme.panel;
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: note.has-focus ? #8996ff : #2a2e40;
+
+        VerticalLayout {
+            padding: 1px;
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if note.text == "": Label {
+                    x: 18px;
+                    y: 15px;
+                    height: 20px;
+                    text: "Write a note for " + State.name + "…";
+                    color: #969db4;
+                }
+
+                Flickable {
+                    x: 18px;
+                    y: 13px;
+                    width: parent.width - 36px;
+                    height: parent.height - 13px;
+                    interactive: false;
+                    content-height: max(self.height, note.preferred-height);
+
+                    note := TextInput {
+                        width: parent.width;
+                        height: max(parent.height, self.preferred-height);
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-size: 14px;
+                        line-height-factor: 1.24;
+                        color: #d6d9e8;
+                        text <=> State.notes;
+                        selection-background-color: #586ffc;
+                        selection-foreground-color: white;
+                        accessible-label: "Account notes";
+                        edited => {
+                            State.notes-edited(self.text);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 37px;
+                padding-left: 15px;
+                padding-bottom: 5px;
+                spacing: 7px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: @image-url("icons/notebook-pen.svg");
+                        size: 14px;
+                        color: #a5adc5;
+                    }
+                }
+                Label {
+                    text: State.notes-status;
+                    font-size: 12px;
+                    color: #a5adc5;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+export component Home inherits Scroll {
+    in property <length> space;
+    in property <length> window-width;
+    in property <length> window-height;
+    in property <length> pad;
+    private property <bool> tight: root.window-height <= 820px;
+    private property <bool> narrow: root.window-width <= 1060px;
+    private property <bool> medium: root.window-width <= 1190px;
+
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(root.space, 1540px);
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: root.tight ? 19px : clamp(root.window-width * 0.02, 20px, 35px);
+            padding-bottom: 32px;
+
+            Hero {
+                window-width: root.window-width;
+                height: root.tight ? 229px : clamp(root.window-height * 0.307, 245px, 365px);
+                title-size: root.tight ? 39px : clamp(root.window-width * 0.035, 34px, 59px);
+                control: root.medium ? 40px : 44px;
+            }
+
+            SectionTitle {
+                text: "Recently played";
+                tight: root.tight;
+                BareButton {
+                    text: "View history";
+                    icon: @image-url("icons/chevron-right.svg");
+                    icon-last: true;
+                    clicked => {
+                        State.show-history();
+                    }
+                }
+            }
+
+            if State.recent.length == 0: Rectangle {
+                height: 87px;
+                background: Theme.panel;
+                border-radius: 13px;
+                border-width: 1px;
+                border-color: #292d3e;
+                Label {
+                    text: "Played games will appear here.";
+                    color: #afb6cb;
+                }
+            }
+
+            if !root.narrow && State.recent.length > 0: HorizontalLayout {
+                spacing: root.medium ? 9px : 15px;
+                for row in State.recent: Game {
+                    width: (min(root.space, 1540px) - 2 * root.pad - 2 * (root.medium ? 9px : 15px)) / 3;
+                    entry: row;
+                    thumb: root.tight ? 48px : clamp(root.window-width * 0.0425, 47px, 72px);
+                    pad: root.tight || root.medium ? 10px : 13px;
+                    round: root.medium ? 28px : 34px;
+                    title-size: root.medium ? 14px : 15px;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            if root.narrow: VerticalLayout {
+                spacing: 9px;
+                for row in State.recent: Game {
+                    entry: row;
+                    thumb: 42px;
+                    pad: 9px;
+                    round: 36px;
+                }
+            }
+
+            if !root.narrow: HorizontalLayout {
+                spacing: root.medium ? 15px : 24px;
+                Servers {
+                    width: (min(root.space, 1540px) - 2 * root.pad - (root.medium ? 15px : 24px)) * 0.5726;
+                    tight: root.tight;
+                }
+                Notes {
+                    horizontal-stretch: 1;
+                    tight: root.tight;
+                }
+            }
+
+            if root.narrow: VerticalLayout {
+                Servers {
+                    tight: root.tight;
+                }
+                Notes {
+                    tight: root.tight;
+                }
+            }
+        }
+    }
+}
