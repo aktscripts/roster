@@ -23,6 +23,8 @@ Roster checks for a new version when it opens and every 12 hours. When there is 
 - Launches several accounts together, into the same server if you want
 - Joins the game another of your accounts is in
 - Shows who is playing what, and stops a game with one click
+- Mutes any account, or every game in the background
+- Tells you when an account is disconnected or its game closes, with a Rejoin button
 - Keeps play history, pinned servers and notes for each account
 
 ## Shortcuts

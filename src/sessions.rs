@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
@@ -15,6 +16,10 @@ const PROCESS: &str = "RobloxPlayerBeta.exe";
 const POLL: u32 = 1000;
 const MOST_HANDLES: usize = 64;
 const START_WINDOW: i64 = 15;
+const LEAVE_WINDOW: i64 = 10;
+const RETURN_WINDOW: i64 = 5;
+
+static STOPPED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Live {
@@ -29,6 +34,7 @@ pub struct Live {
 pub enum Event {
     Changed(Vec<Live>),
     Ended(Live, i64),
+    Lost { live: Live, closed: bool },
 }
 
 #[derive(Default)]
@@ -37,10 +43,13 @@ struct Log {
     position: u64,
     partial: String,
     live: Option<Live>,
+    leaving: i64,
+    lost: Option<(Live, i64)>,
 }
 
 impl Log {
     fn read(&mut self, process: u32) -> Vec<(Live, i64)> {
+        let first = self.position == 0;
         let mut text = String::new();
         if let Ok(mut file) = File::open(&self.path) {
             let mut bytes = Vec::new();
@@ -61,12 +70,16 @@ impl Log {
         for line in lines.lines() {
             self.line(line, process, &mut ended);
         }
+        if first {
+            self.lost = None;
+        }
         ended
     }
 
     fn line(&mut self, line: &str, process: u32, ended: &mut Vec<(Live, i64)>) {
         if let Some((_, rest)) = line.split_once("! Joining game '") {
             self.finish(line, ended);
+            self.lost = None;
             let server = rest.split('\'').next().unwrap_or("").to_string();
             self.live = Some(Live {
                 process,
@@ -80,19 +93,38 @@ impl Log {
                 live.user = number(line, "userid:");
                 live.game = number(line, "universeid:");
             }
-        } else if line.contains("leaveUGCGameInternal") || line.contains("Time to disconnect replication data") {
+        } else if line.contains("leaveUGCGameInternal") {
+            self.leaving = time(line);
+            self.lost = None;
+            self.finish(line, ended);
+        } else if line.contains("doTeleport:") {
+            self.leaving = time(line);
+        } else if line.contains("Time to disconnect replication data") {
+            let live = self.live.clone().filter(|live| live.user != 0);
+            if let Some(live) = live
+                && time(line) - self.leaving > LEAVE_WINDOW
+            {
+                self.lost = Some((live, time(line)));
+            }
             self.finish(line, ended);
         }
+    }
+
+    fn take_lost(&mut self, now: i64) -> Option<Live> {
+        self.lost.take_if(|(_, since)| now - *since >= RETURN_WINDOW).map(|(live, _)| live)
     }
 
     fn finish(&mut self, line: &str, ended: &mut Vec<(Live, i64)>) {
         if let Some(live) = self.live.take()
             && live.user != 0
         {
-            let end = clock::parse(line).unwrap_or_else(clock::now);
-            ended.push((live, end));
+            ended.push((live, time(line)));
         }
     }
+}
+
+fn time(line: &str) -> i64 {
+    clock::parse(line).unwrap_or_else(clock::now)
 }
 
 fn number(text: &str, name: &str) -> u64 {
@@ -144,12 +176,23 @@ pub fn stop(process: u32) {
     if !processes().contains(&process) {
         return;
     }
+    if let Ok(mut stopped) = STOPPED.lock() {
+        stopped.push(process);
+    }
     unsafe {
         if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, process) {
             let _ = TerminateProcess(handle, 0);
             let _ = CloseHandle(handle);
         }
     }
+}
+
+fn was_stopped(process: u32) -> bool {
+    STOPPED.lock().is_ok_and(|mut stopped| {
+        let before = stopped.len();
+        stopped.retain(|other| *other != process);
+        stopped.len() < before
+    })
 }
 
 fn log_time(path: &Path) -> Option<i64> {
@@ -212,10 +255,12 @@ impl Watcher {
         }
     }
 
-    fn read_logs(&mut self) -> Vec<(Live, i64)> {
+    fn read_logs(&mut self) -> (Vec<(Live, i64)>, Vec<(Live, bool)>) {
         let mut ended = Vec::new();
+        let mut lost = Vec::new();
         for (process, log) in &mut self.logs {
             ended.extend(log.read(*process));
+            lost.extend(log.take_lost(clock::now()).map(|live| (live, false)));
         }
 
         let closed: Vec<u32> = self.running.iter().filter(|(_, handle)| has_closed(**handle)).map(|(process, _)| *process).collect();
@@ -225,14 +270,21 @@ impl Watcher {
                     let _ = CloseHandle(handle);
                 }
             }
-            let live = self.logs.remove(&process).and_then(|log| log.live);
-            if let Some(live) = live
-                && live.user != 0
-            {
-                ended.push((live, clock::now()));
+            let stopped = was_stopped(process);
+            let Some(mut log) = self.logs.remove(&process) else {
+                continue;
+            };
+            ended.extend(log.read(process));
+            let mut gone = log.lost.take().map(|(live, _)| live);
+            if let Some(live) = log.live.filter(|live| live.user != 0) {
+                ended.push((live.clone(), clock::now()));
+                gone = Some(live);
+            }
+            if !stopped {
+                lost.extend(gone.map(|live| (live, true)));
             }
         }
-        ended
+        (ended, lost)
     }
 
     fn live(&self) -> Vec<Live> {
@@ -259,8 +311,12 @@ pub fn watch(folder: PathBuf, send: impl Fn(Event) + Send + 'static) {
         watcher.find_processes();
 
         loop {
-            for (live, end) in watcher.read_logs() {
+            let (ended, lost) = watcher.read_logs();
+            for (live, end) in ended {
                 send(Event::Ended(live, end));
+            }
+            for (live, closed) in lost {
+                send(Event::Lost { live, closed });
             }
             let live = watcher.live();
             if live != last {
@@ -291,6 +347,43 @@ mod tests {
     const LOADED: &str = "2026-12-23T21:32:36.793Z,1.7,1138,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:127, join_time:0.89, universeid:10774, referral_page:RequestGame, sid:x, clienttime:1.2, userid:42, ";
     const LEFT: &str = "2026-12-23T21:42:36.000Z,601,5394,6 [FLog::SingleSurfaceApp] leaveUGCGameInternal";
     const CLOSED: &str = "2026-12-23T21:42:36.100Z,601,5394,7 [FLog::Network] Time to disconnect replication data: 0.05";
+    const TELEPORT: &str = "2026-12-23T21:42:35.900Z,601,5394,6,Info [FLog::UgcExperienceController] UgcExperienceController: doTeleport: url ";
+    const REJOIN: &str = "2026-12-23T21:42:38.000Z,603,1138,6 [FLog::Output] ! Joining game 'abc-2' place 127 at 1.2.3.4";
+
+    fn lost_after(lines: &[&str]) -> Option<Live> {
+        let mut log = Log::default();
+        for line in lines {
+            log.line(line, 7, &mut Vec::new());
+        }
+        log.take_lost(clock::now())
+    }
+
+    #[test]
+    fn notices_a_dropped_connection() {
+        let live = lost_after(&[JOIN, LOADED, CLOSED]).unwrap();
+        assert_eq!((live.process, live.user, live.server.as_str()), (7, 42, "abc-1"));
+    }
+
+    #[test]
+    fn leaving_and_teleporting_are_not_drops() {
+        assert_eq!(lost_after(&[JOIN, LOADED, LEFT, CLOSED]), None);
+        assert_eq!(lost_after(&[JOIN, LOADED, TELEPORT, CLOSED]), None);
+        assert_eq!(lost_after(&[JOIN, LOADED, CLOSED, REJOIN]), None);
+        assert_eq!(lost_after(&[JOIN, LOADED, CLOSED, LEFT]), None);
+        assert_eq!(lost_after(&[JOIN, CLOSED]), None);
+    }
+
+    #[test]
+    fn waits_before_calling_it_a_drop() {
+        let mut log = Log::default();
+        for line in [JOIN, LOADED, CLOSED] {
+            log.line(line, 7, &mut Vec::new());
+        }
+        let closed = clock::parse(CLOSED).unwrap();
+        assert_eq!(log.take_lost(closed + 1), None);
+        assert!(log.take_lost(closed + RETURN_WINDOW).is_some());
+        assert_eq!(log.take_lost(closed + RETURN_WINDOW), None);
+    }
 
     #[test]
     fn follows_a_game_from_join_to_leave() {
@@ -339,9 +432,11 @@ mod tests {
         String::new()
     }
 
-    #[test]
-    fn notices_a_game_open_and_close() {
-        let folder = std::env::temp_dir().join(format!("roster-test-{}", std::process::id()));
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn play(name: &str, close: impl Fn(&mut std::process::Child)) -> Vec<Event> {
+        let _turn = TURN.lock();
+        let folder = std::env::temp_dir().join(format!("roster-test-{name}-{}", std::process::id()));
         let logs = folder.join("logs");
         fs::create_dir_all(&logs).unwrap();
         let program = folder.join(PROCESS);
@@ -358,13 +453,27 @@ mod tests {
         let name = format!("0.1_{}_Player_A1_last.log", stamp(started));
         fs::write(logs.join(name), format!("{JOIN}\n{LOADED}\n")).unwrap();
 
-        let opened = events.recv_timeout(Duration::from_secs(5));
-        stop(game.id());
+        let mut seen = vec![events.recv_timeout(Duration::from_secs(5)).unwrap()];
+        close(&mut game);
         let _ = game.wait();
-        let ended = events.recv_timeout(Duration::from_secs(5));
+        while !matches!(seen.last(), Some(Event::Changed(live)) if live.is_empty()) {
+            seen.push(events.recv_timeout(Duration::from_secs(5)).unwrap());
+        }
         let _ = fs::remove_dir_all(&folder);
+        seen
+    }
 
-        assert!(matches!(opened, Ok(Event::Changed(live)) if live.len() == 1 && live[0].user == 42));
-        assert!(matches!(ended, Ok(Event::Ended(live, _)) if live.user == 42));
+    #[test]
+    fn notices_a_game_open_and_close() {
+        let seen = play("stop", |game| stop(game.id()));
+        assert!(matches!(&seen[0], Event::Changed(live) if live.len() == 1 && live[0].user == 42));
+        assert!(matches!(&seen[1], Event::Ended(live, _) if live.user == 42));
+        assert!(matches!(&seen[2], Event::Changed(_)));
+    }
+
+    #[test]
+    fn notices_a_crash() {
+        let seen = play("crash", |game| game.kill().unwrap());
+        assert!(seen.iter().any(|event| matches!(event, Event::Lost { live, closed: true } if live.user == 42)));
     }
 }

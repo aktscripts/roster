@@ -16,6 +16,17 @@ export struct SessionRow {
     time: string,
     icon: image,
     own: bool,
+    muted: bool,
+}
+
+export struct DropRow {
+    account: string,
+    name: string,
+    game: string,
+    detail: string,
+    action: string,
+    icon: image,
+    busy: bool,
 }
 
 export struct GameRow {
@@ -58,6 +69,7 @@ export global State {
     in property <image> backdrop;
     in property <[AccountRow]> accounts;
     in property <[SessionRow]> sessions;
+    in property <[DropRow]> drops;
     in property <bool> has-account;
 
     in property <string> name;
@@ -95,6 +107,10 @@ export global State {
     in-out property <int> chosen;
     in-out property <bool> flag-a;
     in-out property <bool> flag-b;
+    in-out property <bool> flag-c;
+    in-out property <bool> flag-d;
+    in property <bool> notices-off;
+    callback allow-notices();
 
     callback search(string);
     callback search-enter();
@@ -106,6 +122,9 @@ export global State {
     callback play(string);
     callback stop(int);
     callback stop-own();
+    callback mute(int);
+    callback rejoin(string);
+    callback dismiss(string);
     callback join(int);
     callback multi(string);
     callback invite(int);

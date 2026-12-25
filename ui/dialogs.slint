@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, Label, Heading, Press, IconButton, Button, BoxField, Tick, TickRow, Scroll } from "widgets.slint";
 import { State, Dialog, Choice, GameRow } from "state.slint";
-import { Avatar, Thumb, Session } from "sidebar.slint";
+import { Avatar, Thumb, Session, Dropped } from "sidebar.slint";
 
 component IconRow inherits HorizontalLayout {
     height: 48px;
@@ -43,6 +43,31 @@ component IconRow inherits HorizontalLayout {
             text: "Choose picture";
             clicked => {
                 State.choose-icon();
+            }
+        }
+    }
+}
+
+component NoticeRow inherits HorizontalLayout {
+    padding-left: 33px;
+    spacing: 10px;
+
+    Label {
+        horizontal-stretch: 1;
+        text: "Windows notifications are off";
+        font-size: 13px;
+        color: #e3a9b4;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        Button {
+            height: 34px;
+            size: 13px;
+            side: 12px;
+            text: "Open Windows settings";
+            clicked => {
+                State.allow-notices();
             }
         }
     }
@@ -522,10 +547,13 @@ export component Dialogs inherits Rectangle {
 
                 if State.dialog == Dialog.sessions: VerticalLayout {
                     spacing: 9px;
+                    for row in State.drops: Dropped {
+                        entry: row;
+                    }
                     for row in State.sessions: Session {
                         entry: row;
                     }
-                    if State.sessions.length == 0: Note {
+                    if State.sessions.length == 0 && State.drops.length == 0: Note {
                         text: "No games running.";
                     }
                 }
@@ -540,6 +568,15 @@ export component Dialogs inherits Rectangle {
                         text: "Keep running in the tray when closed";
                         checked <=> State.flag-b;
                     }
+                    TickRow {
+                        text: "Mute games in the background";
+                        checked <=> State.flag-c;
+                    }
+                    TickRow {
+                        text: "Notify me when an account is disconnected";
+                        checked <=> State.flag-d;
+                    }
+                    if State.flag-d && State.notices-off: NoticeRow { }
                     IconRow { }
                     UpdateRow { }
                     Note {

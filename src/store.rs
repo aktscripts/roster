@@ -14,6 +14,7 @@ pub struct Account {
     pub username: String,
     pub nickname: String,
     pub notes: String,
+    pub muted: bool,
     pub history: Vec<Played>,
     pub servers: Vec<Server>,
 }
@@ -48,6 +49,9 @@ pub struct Data {
     pub games: BTreeMap<u64, Game>,
     pub compact: bool,
     pub tray: bool,
+    pub quiet: bool,
+    pub alerts: bool,
+    pub has_muted: bool,
 }
 
 impl Default for Data {
@@ -57,6 +61,9 @@ impl Default for Data {
             games: BTreeMap::new(),
             compact: false,
             tray: true,
+            quiet: false,
+            alerts: true,
+            has_muted: false,
         }
     }
 }
