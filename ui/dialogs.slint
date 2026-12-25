@@ -269,6 +269,122 @@ component Note inherits Text {
     wrap: word-wrap;
 }
 
+component Join inherits Rectangle {
+    width: 460px;
+    height: 368px;
+    border-radius: 17px;
+    border-width: 1px;
+    border-color: #3a4055;
+    background: #191c29;
+
+    TouchArea { }
+
+    Image {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 196px;
+        source: State.join-art;
+        image-fit: fill;
+    }
+
+    IconButton {
+        x: parent.width - self.width - 14px;
+        y: 14px;
+        label: "Cancel";
+        icon: @image-url("icons/x.svg");
+        tint: white;
+        base: #10121ba6;
+        hover-base: #2a3049e6;
+        clicked => {
+            State.close-dialog();
+        }
+    }
+
+    VerticalLayout {
+        y: 158px;
+        height: parent.height - self.y;
+        padding: 23px;
+        padding-top: 0px;
+
+        Label {
+            height: 22px;
+            text: State.dialog-title;
+            font-size: 13px;
+            font-weight: 600;
+            color: #c3caf2;
+        }
+
+        Heading {
+            height: 42px;
+            text: State.join-name;
+            font-size: 29px;
+        }
+
+        HorizontalLayout {
+            height: 44px;
+            padding-top: 9px;
+            padding-bottom: 9px;
+            spacing: 7px;
+            alignment: start;
+            Avatar {
+                source: State.avatar;
+                size: 26px;
+            }
+            Label {
+                text: State.name;
+                font-size: 13px;
+                font-weight: 600;
+                color: #d6daf2;
+            }
+            Label {
+                text: State.user == "" ? "" : "·";
+                font-size: 13px;
+                color: Theme.sub;
+            }
+            Label {
+                text: State.user;
+                font-size: 13px;
+                font-weight: 600;
+                color: #d6daf2;
+            }
+        }
+
+        Rectangle {
+            height: 21px;
+            Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: #ffffff14;
+                clip: true;
+                Rectangle {
+                    width: parent.width * 0.36;
+                    x: (parent.width + self.width) * mod(animation-tick() / 1.5s, 1) - self.width;
+                    border-radius: 1.5px;
+                    background: #7184ff;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 15px;
+            spacing: 14px;
+            Label {
+                text: State.dialog-text;
+                font-size: 13px;
+                color: Theme.sub;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Cancel";
+                clicked => {
+                    State.close-dialog();
+                }
+            }
+        }
+    }
+}
+
 export component Dialogs inherits Rectangle {
     private property <bool> list: State.dialog == Dialog.history || State.dialog == Dialog.sessions;
     in property <length> bar;
@@ -306,7 +422,9 @@ export component Dialogs inherits Rectangle {
         }
     }
 
-    Rectangle {
+    if State.dialog == Dialog.join: Join { }
+
+    if State.dialog != Dialog.join: Rectangle {
         width: min(460px, root.width * 0.94);
         height: min(body.preferred-height + 2px, root.height * 0.92);
         border-radius: 17px;

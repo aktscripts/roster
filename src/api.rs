@@ -1,14 +1,17 @@
+use crate::links::{self, Link};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::{Duration, SystemTime};
-use ureq::Agent;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::{Agent, ResponseExt};
 
 const AVATAR_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const ART_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
+const PAGE_LIMIT: u64 = 2 * 1024 * 1024;
 
 pub enum Ask {
     UserId(String),
@@ -16,6 +19,7 @@ pub enum Ask {
     Place(u64),
     Game(u64),
     Art(u64),
+    Page(String),
 }
 
 pub enum Answer {
@@ -24,6 +28,7 @@ pub enum Answer {
     Place(u64, u64),
     Game { game: u64, name: String, place: u64 },
     Art(u64),
+    Page(String, Option<Link>),
 }
 
 pub fn avatar_file(folder: &Path, user: u64) -> PathBuf {
@@ -53,7 +58,7 @@ pub fn start(folder: PathBuf, send: impl Fn(Answer) + Send + 'static) -> Sender<
 }
 
 pub fn agent(limit: Duration) -> Agent {
-    let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
     Agent::config_builder().timeout_global(Some(limit)).tls_config(tls).build().into()
 }
 
@@ -92,7 +97,20 @@ fn handle(agent: &Agent, folder: &Path, ask: Ask) -> Option<Answer> {
             let hero = picture(agent, &hero, "/data/0/thumbnails/0/imageUrl", &hero_file(folder, game), ART_AGE);
             icon.or(hero).map(|_| Answer::Art(game))
         }
+        Ask::Page(url) => {
+            let link = open_page(agent, &url);
+            Some(Answer::Page(url, link))
+        }
     }
+}
+
+fn open_page(agent: &Agent, url: &str) -> Option<Link> {
+    let mut reply = agent.get(url).config().https_only(true).build().call().ok()?;
+    if let Some(link) = links::parse(&reply.get_uri().to_string()) {
+        return Some(link);
+    }
+    let page = reply.body_mut().with_config().limit(PAGE_LIMIT).read_to_vec().ok()?;
+    links::read_page(&String::from_utf8_lossy(&page))
 }
 
 pub fn get(agent: &Agent, url: &str) -> Option<Value> {

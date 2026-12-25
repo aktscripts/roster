@@ -134,6 +134,14 @@ fn window_actions(ui: &AppWindow, tray: &Tray) {
         let _ = weak.upgrade_in_event_loop(|ui| open(&ui));
     });
 
+    let weak = ui.as_weak();
+    tray.on_check(move || {
+        if let Some(ui) = weak.upgrade() {
+            open(&ui);
+            app::show_updates();
+        }
+    });
+
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
@@ -143,10 +151,12 @@ fn window_actions(ui: &AppWindow, tray: &Tray) {
 mod tests {
     use super::*;
     use slint::platform::software_renderer::MinimalSoftwareWindow;
-    use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
-    use slint::{ModelRc, SharedString, VecModel};
+    use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+    use slint::{LogicalPosition, ModelRc, SharedString, VecModel};
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    const INVITE: &str = "https://ropro.io/invite/ABC123";
 
     struct TestPlatform(Rc<MinimalSoftwareWindow>);
 
@@ -154,6 +164,28 @@ mod tests {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
         }
+
+        fn clipboard_text(&self, _: Clipboard) -> Option<String> {
+            Some(INVITE.into())
+        }
+    }
+
+    fn open_window() -> AppWindow {
+        let window = MinimalSoftwareWindow::new(Default::default());
+        slint::platform::set_platform(Box::new(TestPlatform(window))).unwrap();
+        let ui = AppWindow::new().unwrap();
+        ui.show().unwrap();
+        ui.window().set_size(slint::PhysicalSize::new(1280, 832));
+        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        ui.global::<State>().set_has_account(true);
+        ui
+    }
+
+    fn click(ui: &AppWindow, x: f32, y: f32) {
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
     }
 
     fn press(ui: &AppWindow, text: impl Into<SharedString>) {
@@ -171,16 +203,9 @@ mod tests {
 
     #[test]
     fn keyboard_shortcuts_work() {
-        let window = MinimalSoftwareWindow::new(Default::default());
-        slint::platform::set_platform(Box::new(TestPlatform(window))).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.show().unwrap();
-        ui.window().set_size(slint::PhysicalSize::new(1280, 832));
-        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
-
+        let ui = open_window();
         let log: Rc<RefCell<Vec<String>>> = Rc::default();
         let state = ui.global::<State>();
-        state.set_has_account(true);
         state.set_accounts(ModelRc::new(VecModel::from(vec![AccountRow::default(); 3])));
         let seen = log.clone();
         state.on_switch_account(move |index| seen.borrow_mut().push(format!("switch {index}")));
@@ -202,5 +227,23 @@ mod tests {
         press(&ui, Key::Escape);
 
         assert_eq!(*log.borrow(), ["switch 1", "search t", "search tr", "enter", "search ", "switch 2", "close"]);
+    }
+
+    #[test]
+    fn pasted_links_open_at_once() {
+        let ui = open_window();
+        let log: Rc<RefCell<Vec<String>>> = Rc::default();
+        let seen = log.clone();
+        ui.global::<State>().on_open_link(move |text| seen.borrow_mut().push(text.into()));
+
+        click(&ui, 880.0, 82.0);
+        for letter in "roblox.com/games/12".chars() {
+            press(&ui, letter);
+        }
+        assert!(log.borrow().is_empty());
+        press(&ui, Key::Return);
+        press_with(&ui, Key::Control, "v");
+        press_with(&ui, Key::Control, "v");
+        assert_eq!(*log.borrow(), ["roblox.com/games/12", INVITE, INVITE]);
     }
 }

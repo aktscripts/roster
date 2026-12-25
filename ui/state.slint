@@ -1,4 +1,4 @@
-export enum Dialog { none, multi, server, account, remove, history, sessions, settings, link, confirm, message, blocked }
+export enum Dialog { none, multi, server, account, remove, history, sessions, settings, join, confirm, message, blocked }
 
 export struct AccountRow {
     index: int,
@@ -84,6 +84,8 @@ export global State {
     in-out property <string> dialog-title;
     in-out property <string> dialog-text;
     in-out property <string> dialog-ok;
+    in property <string> join-name;
+    in property <image> join-art;
     in-out property <bool> dialog-edit;
     in-out property <string> field-a;
     in-out property <string> field-b;

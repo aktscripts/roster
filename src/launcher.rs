@@ -92,10 +92,22 @@ mod tests {
     }
 
     #[test]
+    fn server_links_join_that_server() {
+        let link = crate::links::parse("roblox://placeId=12&gameInstanceId=01234567-89ab-cdef-0123-456789abcdef").unwrap();
+        let target = Target::Link(link);
+        assert_eq!(target.page(), "https://www.roblox.com/games/12");
+        assert!(target.script().unwrap().contains("joinGameInstance(12, '01234567-89ab-cdef-0123-456789abcdef')"));
+    }
+
+    #[test]
     fn private_links_use_their_own_page() {
         let link = crate::links::parse("https://www.roblox.com/share?code=abc&type=Server").unwrap();
         let target = Target::Link(link);
         assert_eq!(target.page(), "https://www.roblox.com/share?code=abc&type=Server");
         assert!(target.script().is_none());
+        let page = crate::links::parse("https://www.roblox.com/games/12?privateServerLinkCode=9").unwrap();
+        assert!(Target::Link(page).script().is_none());
+        let page = crate::links::parse("https://www.roblox.com/games/12?shareLinkSourceType=ExperienceDetails").unwrap();
+        assert!(Target::Link(page).script().unwrap().contains("joinMultiplayerGame(12)"));
     }
 }

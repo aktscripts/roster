@@ -221,9 +221,21 @@ export component AppWindow inherits Window {
                                             side: 0px;
                                             size: 13px;
                                             placeholder: "Paste game or server link";
-                                            accepted => {
+                                            private property <int> typed;
+                                            function open() {
                                                 State.open-link(self.text);
                                                 self.text = "";
+                                                self.typed = 0;
+                                            }
+                                            edited(text) => {
+                                                if (text.character-count > self.typed + 8) {
+                                                    self.open();
+                                                } else {
+                                                    self.typed = text.character-count;
+                                                }
+                                            }
+                                            accepted => {
+                                                self.open();
                                             }
                                         }
                                         VerticalLayout {
@@ -234,8 +246,7 @@ export component AppWindow inherits Window {
                                                 label: "Launch from link";
                                                 icon: @image-url("icons/arrow-right.svg");
                                                 clicked => {
-                                                    State.open-link(link.text);
-                                                    link.text = "";
+                                                    link.open();
                                                 }
                                             }
                                         }
@@ -399,6 +410,7 @@ export component AppWindow inherits Window {
 
 export component Tray inherits SystemTrayIcon {
     callback open();
+    callback check();
     callback quit();
     in property <image> picture;
     icon: root.picture.width > 0 ? root.picture : @image-url("icons/app.svg");
@@ -412,6 +424,12 @@ export component Tray inherits SystemTrayIcon {
             title: "Open Roster";
             activated => {
                 root.open();
+            }
+        }
+        MenuItem {
+            title: "Check for updates";
+            activated => {
+                root.check();
             }
         }
         MenuItem {

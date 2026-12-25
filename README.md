@@ -13,12 +13,13 @@ Roster is a small Windows app written in Rust. It keeps every account signed in 
 
 You need Windows 10 or 11, 64-bit. The installer is not signed, so Windows may say it does not recognise the app. Choose "More info", then "Run anyway".
 
-Roster checks for a new version when it opens and every 12 hours. When there is one, an Update button appears at the top. Nothing is installed until you press it. You can also check in Settings.
+Roster checks for a new version when it opens and every 12 hours. When there is one, an Update button appears at the top. Nothing is installed until you press it. You can also check in Settings, or by right-clicking the Roster icon next to the clock. Updating keeps your accounts signed in.
 
 ## What it does
 
 - Runs one Roblox window per account, all at the same time
 - Switches accounts without signing out
+- Joins as soon as you paste a link to a game, a private server or an invite, including invites from RoPro, RoGold and similar tools
 - Launches several accounts together, into the same server if you want
 - Joins the game another of your accounts is in
 - Shows who is playing what, and stops a game with one click
@@ -36,13 +37,13 @@ Roster checks for a new version when it opens and every 12 hours. When there is 
 
 You sign in on roblox.com, inside a Microsoft Edge WebView2 window. Each account has its own browser profile. Roster does not read, store or send your password or cookies.
 
-Everything is saved in `%LOCALAPPDATA%\Roster` on your PC. Roster contacts Roblox, for the website you sign in to and for public game names and pictures, and GitHub, to check for updates.
+Everything is saved in `%LOCALAPPDATA%\Roster` on your PC. Roster contacts Roblox, for the website you sign in to and for public game names and pictures, and GitHub, to check for updates. If you paste an invite from another site, such as RoPro, Roster opens that page once to find the server.
 
 ## How it runs more than one Roblox
 
 Roblox allows one window by checking for two named Windows objects. Roster holds those names before Roblox starts, so each new window opens normally. It does not modify, inject into or read the memory of the Roblox client.
 
-Open Roster before Roblox. If Roblox is already open, Roster asks to close it when you press Play.
+Open Roster before Roblox. If Roblox is already open, Roster asks to close it when you start a game.
 
 Follow the rules of Roblox and of the games you play. Some games do not allow alts.
 

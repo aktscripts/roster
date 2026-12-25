@@ -19,6 +19,7 @@ use windows::Win32::Foundation::RECT;
 
 const LAUNCH_LIMIT: i64 = 45;
 const JOIN_LIMIT: i64 = 90;
+const JOIN_ART: (f32, f32) = (458.0, 196.0);
 const UPDATE_WAIT: Duration = Duration::from_secs(12 * 60 * 60);
 const HOME_PAGE: &str = "https://www.roblox.com/home";
 
@@ -33,7 +34,8 @@ enum Pending {
     Server { index: Option<usize>, games: Vec<u64> },
     Account(Option<usize>),
     Remove(usize),
-    Link(links::Link),
+    Page(String),
+    Join { account: String, place: u64 },
     Switch(Vec<Launch>),
     Settings,
     Blocked(Vec<Launch>),
@@ -168,6 +170,15 @@ pub fn shown() {
     with(|app| app.render());
 }
 
+pub fn show_updates() {
+    with(|app| {
+        if !app.downloading {
+            app.show_settings();
+            app.check_updates();
+        }
+    });
+}
+
 fn connect(ui: &AppWindow) {
     let state = ui.global::<State>();
 
@@ -247,7 +258,7 @@ fn connect(ui: &AppWindow) {
         with(|app| app.join_server(index as usize));
     });
     state.on_open_link(|text| {
-        with(|app| app.show_link(&text));
+        with(|app| app.open_link(&text));
     });
     state.on_show_history(|| {
         with(|app| {
@@ -259,14 +270,7 @@ fn connect(ui: &AppWindow) {
         with(|app| app.show(Dialog::Sessions, "Playing now", "", "", Pending::Nothing));
     });
     state.on_show_settings(|| {
-        with(|app| {
-            let (compact, tray) = (app.data.compact, app.data.tray);
-            app.ui(|state| {
-                state.set_flag_a(compact);
-                state.set_flag_b(tray);
-            });
-            app.show(Dialog::Settings, "Settings", "", "Done", Pending::Settings);
-        });
+        with(|app| app.show_settings());
     });
     state.on_update(|| {
         with(|app| if app.update.is_some() { app.show_update() } else { app.check_updates() });
@@ -293,7 +297,10 @@ fn connect(ui: &AppWindow) {
         with(|app| app.submit());
     });
     state.on_close_dialog(|| {
-        with(|app| app.close_dialog());
+        with(|app| {
+            app.cancel_join();
+            app.close_dialog();
+        });
     });
     state.on_hero_size(|width, height| {
         with(|app| {
@@ -354,6 +361,15 @@ impl App {
         if store::save(&self.folder, &self.data).is_err() {
             self.toast("Could not save your changes. Check that your disk is not full.");
         }
+    }
+
+    fn show_settings(&mut self) {
+        let (compact, tray) = (self.data.compact, self.data.tray);
+        self.ui(|state| {
+            state.set_flag_a(compact);
+            state.set_flag_b(tray);
+        });
+        self.show(Dialog::Settings, "Settings", "", "Done", Pending::Settings);
     }
 
     fn check_updates(&mut self) {
@@ -739,17 +755,22 @@ impl App {
                 let _ = self.api.send(Ask::Art(game));
                 self.save();
                 self.render_home();
+                self.render_join();
             }
             Answer::Game { game, name, place } => {
-                self.data.games.insert(game, Game { name: name.clone(), place });
+                self.data.games.insert(game, Game { name, place });
                 self.save();
                 self.render_sessions();
                 self.render_home();
-                if let Pending::Link(link) = &self.pending
-                    && self.places.contains(&(link.place, game))
-                {
-                    let text = format!("{name} will open as {}.", self.name());
-                    self.ui(|state| state.set_dialog_text(text.into()));
+                self.render_join();
+            }
+            Answer::Page(page, link) => {
+                if !matches!(&self.pending, Pending::Page(waiting) if *waiting == page) {
+                    return;
+                }
+                match link {
+                    Some(link) => self.join_link(link),
+                    None => self.show(Dialog::Message, "No server found", "The invite may have expired. Ask for a new link, or check your internet connection.", "", Pending::Nothing),
                 }
             }
             Answer::Art(game) => {
@@ -759,6 +780,7 @@ impl App {
                 if game == self.game {
                     self.render_hero();
                 }
+                self.render_join();
             }
         }
     }
@@ -1021,20 +1043,83 @@ impl App {
         self.render_home();
     }
 
-    fn show_link(&mut self, text: &str) {
+    fn open_link(&mut self, text: &str) {
         if text.trim().is_empty() || self.account().is_none() {
             return;
         }
-        let Some(link) = links::parse(text) else {
-            self.show(Dialog::Message, "That link won't work", "Paste a link to a Roblox game or private server from roblox.com.", "", Pending::Nothing);
-            return;
-        };
-        let name = self.name();
-        let text = if link.private { format!("This private server will open as {name}.") } else { format!("This game will open as {name}.") };
+        if let Some(link) = links::parse(text) {
+            self.join_link(link);
+        } else if let Some(page) = links::page(text) {
+            self.show(Dialog::Join, "Checking the link", "", "", Pending::Page(page.clone()));
+            self.render_join();
+            let _ = self.api.send(Ask::Page(page));
+        } else {
+            self.show(Dialog::Message, "That link won't work", "Paste a link to a Roblox game or server. Links from RoPro, RoGold and similar tools work too.", "", Pending::Nothing);
+        }
+    }
+
+    fn join_link(&mut self, link: links::Link) {
+        let account = self.data.accounts[self.current].id.clone();
+        self.launch(vec![Launch {
+            account,
+            target: Target::Link(link),
+        }]);
+    }
+
+    fn show_join(&mut self, account: String, link: &links::Link) {
         if link.place != 0 {
             let _ = self.api.send(Ask::Place(link.place));
         }
-        self.show(Dialog::Link, "Launch from link", &text, "Launch", Pending::Link(link));
+        self.show(Dialog::Join, "You're about to join", "Opening Roblox…", "", Pending::Join { account, place: link.place });
+        self.render_join();
+    }
+
+    fn found_place(&mut self, opened: &str, found: u64) {
+        if let Pending::Join { account, place } = &mut self.pending
+            && *place == 0
+            && account == opened
+        {
+            *place = found;
+            let _ = self.api.send(Ask::Place(found));
+        }
+    }
+
+    fn render_join(&mut self) {
+        let (place, waiting) = match &self.pending {
+            Pending::Page(_) => (0, "Finding the server…"),
+            Pending::Join { place, .. } => (*place, "Finding the game…"),
+            _ => return,
+        };
+        let game = self.places.iter().find(|(known, _)| *known == place).map(|(_, game)| *game);
+        let name = game.and_then(|game| self.data.games.get(&game)).map(|game| game.name.clone());
+        let name = name.filter(|name| !name.is_empty()).unwrap_or(waiting.into());
+        let file = game.map(|game| api::hero_file(&self.folder, game));
+        let scale = self.scale();
+        let art = art::banner(file.as_deref(), (JOIN_ART.0 * scale) as u32, (JOIN_ART.1 * scale) as u32, 16.0 * scale);
+        self.ui(|state| {
+            state.set_join_name(name.into());
+            state.set_join_art(art);
+        });
+    }
+
+    fn cancel_join(&mut self) {
+        let Pending::Join { account, .. } = &self.pending else {
+            return;
+        };
+        self.queue.waiting.retain(|launch| launch.account != *account);
+        let opening = self.queue.step == Step::Opening && self.queue.current.as_ref().is_some_and(|launch| launch.account == *account);
+        if opening {
+            self.helper = None;
+            self.queue.finish();
+            self.advance();
+        }
+    }
+
+    fn close_join(&mut self) {
+        let current = self.queue.current.as_ref().map(|launch| &launch.account);
+        if matches!(&self.pending, Pending::Join { account, .. } if Some(account) == current) {
+            self.close_dialog();
+        }
     }
 
     fn submit(&mut self) {
@@ -1052,6 +1137,7 @@ impl App {
 
         match self.pending.clone() {
             Pending::Nothing => self.close_dialog(),
+            Pending::Page(_) | Pending::Join { .. } => {}
             Pending::Settings => {
                 self.data.compact = flag_a;
                 self.data.tray = flag_b;
@@ -1082,14 +1168,6 @@ impl App {
                 self.remove_account(index);
             }
             Pending::Server { index, games } => self.save_server(index, first, second, games.get(picked).copied().unwrap_or(0)),
-            Pending::Link(link) => {
-                self.close_dialog();
-                let account = self.data.accounts[self.current].id.clone();
-                self.launch(vec![Launch {
-                    account,
-                    target: Target::Link(link),
-                }]);
-            }
             Pending::Blocked(_) => {
                 self.ui(|state| {
                     state.set_dialog_text("Closing Roblox…".into());
@@ -1235,13 +1313,7 @@ impl App {
             return;
         };
         match links::parse(&server.link) {
-            Some(link) => {
-                let account = self.data.accounts[self.current].id.clone();
-                self.launch(vec![Launch {
-                    account,
-                    target: Target::Link(link),
-                }]);
-            }
+            Some(link) => self.join_link(link),
             None => self.play(server.game),
         }
     }
@@ -1283,6 +1355,9 @@ impl App {
                 self.live.retain(|other| other.process != live.process);
             }
         }
+        if let [Launch { account, target: Target::Link(link) }] = launches.as_slice() {
+            self.show_join(account.clone(), link);
+        }
         self.queue.waiting.extend(launches);
         self.advance();
     }
@@ -1321,7 +1396,9 @@ impl App {
         }
 
         let name = self.data.accounts[index].name().to_string();
-        self.toast(&format!("Starting Roblox as {name}…"));
+        if !matches!(launch.target, Target::Link(_)) {
+            self.toast(&format!("Starting Roblox as {name}…"));
+        }
         self.open_helper(launch, name);
     }
 
@@ -1387,8 +1464,13 @@ impl App {
             }
             return;
         };
+        let page = links::parse(&user.page).filter(|page| page.place != 0);
         self.signed_in(account, user);
-        if let (Some(helper), Some(script)) = (&self.helper, script) {
+        if let Some(page) = &page {
+            self.found_place(account, page.place);
+        }
+        let play = page.filter(|page| !page.private).and_then(|page| Target::Link(page).script());
+        if let (Some(helper), Some(script)) = (&self.helper, script.or(play)) {
             helper.run(&script);
         }
     }
@@ -1398,6 +1480,7 @@ impl App {
             return;
         }
         self.helper = None;
+        self.close_join();
         if !window::open_roblox(&uri) {
             self.helper_failed(number, "Windows could not open Roblox. Check that Roblox is installed.");
             return;
@@ -1412,6 +1495,7 @@ impl App {
             return;
         }
         self.helper = None;
+        self.close_join();
         self.queue.finish();
         self.toast(text);
         self.advance();

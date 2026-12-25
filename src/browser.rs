@@ -6,12 +6,13 @@ use webview2_com::*;
 use windows::Win32::Foundation::{E_POINTER, HWND, RECT};
 use windows::core::{HSTRING, Interface, PWSTR, Result};
 
-const READ_USER: &str = "(() => { const user = document.querySelector('meta[name=\"user-data\"]'); return user ? { id: user.dataset.userid, name: user.dataset.name } : null; })()";
+const READ_USER: &str = "(() => { const user = document.querySelector('meta[name=\"user-data\"]'); return user ? { id: user.dataset.userid, name: user.dataset.name, page: location.href } : null; })()";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct User {
     pub id: String,
     pub name: String,
+    pub page: String,
 }
 
 pub struct Browser {

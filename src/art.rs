@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 const HERO_BASE: [f32; 3] = [25.0, 25.0, 39.0];
 const HERO_LEFT: f32 = 0.29;
+const CARD: [f32; 3] = [25.0, 28.0, 41.0];
 const ICON_SIZE: u32 = 256;
 const FADE: [(f32, [f32; 4]); 5] = [
     (0.0, [18.0, 19.0, 29.0, 0.99]),
@@ -95,6 +96,32 @@ pub fn hero(file: Option<&Path>, width: u32, height: u32, radius: f32, border: f
         *pixel = Rgba([color[0] as u8, color[1] as u8, color[2] as u8, (alpha * 255.0) as u8]);
     }
     finish(hero)
+}
+
+pub fn banner(file: Option<&Path>, width: u32, height: u32, radius: f32) -> Image {
+    let source = file.and_then(|file| image::open(file).ok());
+    let picture = source.map(|source| cover(&source.to_rgba8(), width, height, 0.5, 0.4));
+
+    let mut banner = RgbaImage::new(width, height);
+    for (x, y, pixel) in banner.enumerate_pixels_mut() {
+        let across = x as f32 / width as f32;
+        let down = y as f32 / height as f32;
+        let mut color = match &picture {
+            Some(picture) => {
+                let under = picture.get_pixel(x, y).0;
+                [under[0] as f32, under[1] as f32, under[2] as f32]
+            }
+            None => blend(CARD, [66.0, 78.0, 150.0, 0.3 + 0.4 * across]),
+        };
+        let shade = ((down - 0.3) / 0.6).clamp(0.0, 1.0);
+        color = blend(color, [CARD[0], CARD[1], CARD[2], shade * shade * (3.0 - 2.0 * shade)]);
+
+        let edge = inside(x as f32 + 0.5, y as f32 + 0.5, width as f32, height as f32 + radius, radius);
+        let grain = (52.98 * (0.0671 * x as f32 + 0.00584 * y as f32).fract()).fract();
+        let color = color.map(|part| (part + grain) as u8);
+        *pixel = Rgba([color[0], color[1], color[2], ((edge + 0.5).clamp(0.0, 1.0) * 255.0) as u8]);
+    }
+    finish(banner)
 }
 
 fn cover(source: &RgbaImage, width: u32, height: u32, across: f32, down: f32) -> RgbaImage {
