@@ -1,6 +1,6 @@
 [package]
 name = "roster"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Roblox account manager for Windows. Switch accounts and play on several at once, each in its own window."
 license = "MIT"
