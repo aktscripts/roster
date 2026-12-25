@@ -4,12 +4,14 @@ use crate::browser::{self, Browser, Handlers, User};
 use crate::clock;
 use crate::launcher::{Launch, Queue, Step, Target};
 use crate::links;
+use crate::notify::{self, Notice};
 use crate::roblox_lock::RobloxLock;
 use crate::sessions::{self, Event, Live};
+use crate::sound::{Sound, Wanted};
 use crate::store::{self, Account, Data, Game, Played, Server};
 use crate::updater::{self, Found, Update};
 use crate::window;
-use crate::{AccountRow, AppWindow, Tray, Choice, Dialog, GameRow, ServerRow, SessionRow, State};
+use crate::{AccountRow, AppWindow, Tray, Choice, Dialog, DropRow, GameRow, ServerRow, SessionRow, State};
 use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -42,6 +44,29 @@ enum Pending {
     Update,
 }
 
+struct Disconnect {
+    account: String,
+    live: Live,
+    closed: bool,
+    since: i64,
+    tried: bool,
+    notice: Option<Notice>,
+}
+
+impl Disconnect {
+    fn dismiss(&self) {
+        if let Some(notice) = &self.notice {
+            notice.hide();
+        }
+    }
+}
+
+struct PrivateGame {
+    account: String,
+    link: links::Link,
+    game: u64,
+}
+
 pub struct App {
     ui: Weak<AppWindow>,
     tray: Weak<Tray>,
@@ -51,6 +76,9 @@ pub struct App {
     game: u64,
     search: String,
     live: Vec<Live>,
+    drops: Vec<Disconnect>,
+    private: Vec<PrivateGame>,
+    sound: Sound,
     lock: RobloxLock,
     art: Art,
     api: Sender<Ask>,
@@ -84,6 +112,7 @@ fn later(action: impl FnOnce(&mut App) + 'static) {
 }
 
 pub fn start(ui: &AppWindow, tray: &Tray, folder: PathBuf) {
+    notify::register(&folder);
     let api = api::start(folder.clone(), |answer| {
         let _ = slint::invoke_from_event_loop(move || {
             with(|app| app.answered(answer));
@@ -99,6 +128,9 @@ pub fn start(ui: &AppWindow, tray: &Tray, folder: PathBuf) {
         game: 0,
         search: String::new(),
         live: Vec::new(),
+        drops: Vec::new(),
+        private: Vec::new(),
+        sound: Sound::start(),
         lock: RobloxLock::new(),
         art: Art::default(),
         api,
@@ -146,6 +178,8 @@ pub fn stop() {
     APP.with(|app| {
         if let Some(app) = app.borrow_mut().take() {
             let _ = store::save(&app.folder, &app.data);
+            app.drops.iter().for_each(Disconnect::dismiss);
+            app.sound.stop();
         }
     });
 }
@@ -164,6 +198,23 @@ pub fn hidden() {
 
 pub fn show_icon() {
     with(|app| app.show_icon());
+}
+
+fn open_window() {
+    let ui = with(|app| app.ui.upgrade()).flatten();
+    if let Some(ui) = ui {
+        crate::open(&ui);
+    }
+}
+
+fn notice_clicked(account: &str, rejoin: bool) {
+    let ready = with(|app| rejoin && app.lock.is_held()).unwrap_or(false);
+    if !ready {
+        open_window();
+    }
+    if rejoin {
+        with(|app| app.rejoin(account));
+    }
 }
 
 pub fn shown() {
@@ -220,6 +271,18 @@ fn connect(ui: &AppWindow) {
     state.on_stop(|index| {
         with(|app| app.stop_account(index as usize));
     });
+    state.on_mute(|index| {
+        with(|app| app.mute_account(index as usize));
+    });
+    state.on_rejoin(|account| {
+        with(|app| app.rejoin(&account));
+    });
+    state.on_dismiss(|account| {
+        with(|app| {
+            app.forget_drops(|drop| drop.account == account.as_str());
+            app.render_sessions();
+        });
+    });
     state.on_stop_own(|| {
         with(|app| app.stop_account(app.current));
     });
@@ -271,6 +334,9 @@ fn connect(ui: &AppWindow) {
     });
     state.on_show_settings(|| {
         with(|app| app.show_settings());
+    });
+    state.on_allow_notices(|| {
+        window::open_link("ms-settings:notifications");
     });
     state.on_update(|| {
         with(|app| if app.update.is_some() { app.show_update() } else { app.check_updates() });
@@ -364,10 +430,13 @@ impl App {
     }
 
     fn show_settings(&mut self) {
-        let (compact, tray) = (self.data.compact, self.data.tray);
+        let (compact, tray, quiet, alerts) = (self.data.compact, self.data.tray, self.data.quiet, self.data.alerts);
         self.ui(|state| {
             state.set_flag_a(compact);
             state.set_flag_b(tray);
+            state.set_flag_c(quiet);
+            state.set_flag_d(alerts);
+            state.set_notices_off(!notify::allowed());
         });
         self.show(Dialog::Settings, "Settings", "", "Done", Pending::Settings);
     }
@@ -595,9 +664,124 @@ impl App {
                 time: clock::length(clock::now() - live.started).into(),
                 icon: self.icon(live.game, 44.0),
                 own: index == self.current,
+                muted: self.data.accounts[index].muted,
             });
         }
-        self.ui(|state| state.set_sessions(ModelRc::new(VecModel::from(rows))));
+
+        let mut drops = Vec::new();
+        for index in 0..self.drops.len() {
+            let drop = &self.drops[index];
+            let Some(account) = self.index_of(&drop.account) else {
+                continue;
+            };
+            let what = if drop.closed { "Closed" } else { "Disconnected" };
+            let (id, game) = (drop.account.clone(), drop.live.game);
+            let elsewhere = drop.tried && self.private_game(drop).is_none();
+            let when = clock::ago(drop.since).to_lowercase();
+            let busy = self.queue.waiting.iter().chain(&self.queue.current).any(|launch| launch.account == id);
+            drops.push(DropRow {
+                name: self.data.accounts[account].name().into(),
+                game: self.game_name(game).into(),
+                detail: format!("{} · {what} {when}", self.data.accounts[account].name()).into(),
+                action: if busy { "Rejoining…" } else if elsewhere { "Try another server" } else { "Rejoin" }.into(),
+                icon: self.icon(game, 44.0),
+                account: id.into(),
+                busy,
+            });
+        }
+        self.ui(|state| {
+            state.set_sessions(ModelRc::new(VecModel::from(rows)));
+            state.set_drops(ModelRc::new(VecModel::from(drops)));
+        });
+    }
+
+    fn update_sound(&mut self) {
+        let muted = |live: &Live| self.data.accounts.iter().any(|account| account.user_id == live.user && account.muted);
+        let games: Vec<(u32, bool)> = self.live.iter().map(|live| (live.process, muted(live))).collect();
+        let quiet = self.data.quiet;
+        self.data.has_muted |= quiet || games.iter().any(|(_, muted)| *muted);
+        let games = if self.data.has_muted { games } else { Vec::new() };
+        self.sound.set(Wanted { games, quiet });
+    }
+
+    fn mute_account(&mut self, index: usize) {
+        let account = &mut self.data.accounts[index];
+        account.muted = !account.muted;
+        self.update_sound();
+        self.save();
+        self.render_sessions();
+    }
+
+    fn private_game(&self, drop: &Disconnect) -> Option<links::Link> {
+        let private = self.private.iter().find(|private| private.account == drop.account && private.game == drop.live.game);
+        private.map(|private| private.link.clone())
+    }
+
+    fn forget_drops(&mut self, done: impl Fn(&Disconnect) -> bool) {
+        self.drops.retain(|drop| {
+            let done = done(drop);
+            if done {
+                drop.dismiss();
+            }
+            !done
+        });
+    }
+
+    fn lost(&mut self, live: Live, closed: bool) {
+        let Some(index) = self.data.accounts.iter().position(|account| account.user_id == live.user) else {
+            return;
+        };
+        if self.live.iter().any(|other| other.user == live.user && other.process != live.process) {
+            return;
+        }
+        let account = self.data.accounts[index].id.clone();
+        self.forget_drops(|drop| drop.account == account);
+
+        let notice = if self.data.alerts {
+            let name = self.data.accounts[index].name();
+            let title = if closed { format!("{name}'s game closed") } else { format!("{name} was disconnected") };
+            let picture = api::avatar_file(&self.folder, live.user);
+            let id = account.clone();
+            notify::show(&title, &self.game_name(live.game), &picture, move |rejoin| {
+                let id = id.clone();
+                let _ = slint::invoke_from_event_loop(move || notice_clicked(&id, rejoin));
+            })
+            .ok()
+        } else {
+            None
+        };
+        self.drops.push(Disconnect {
+            account,
+            live,
+            closed,
+            since: clock::now(),
+            tried: false,
+            notice,
+        });
+        self.render_sessions();
+    }
+
+    fn rejoin(&mut self, account: &str) {
+        let Some(index) = self.drops.iter().position(|drop| drop.account == account) else {
+            return;
+        };
+        let drop = &self.drops[index];
+        let target = if let Some(link) = self.private_game(drop) {
+            Target::Link(link)
+        } else if drop.tried {
+            Target::Game { place: drop.live.place }
+        } else {
+            Target::Server {
+                place: drop.live.place,
+                server: drop.live.server.clone(),
+            }
+        };
+        self.drops[index].tried = true;
+        self.launch(vec![Launch {
+            account: account.to_string(),
+            target,
+        }]);
+        self.render_sessions();
     }
 
     fn game_row(&mut self, played: &Played, playing: Option<&Live>, size: f32) -> GameRow {
@@ -790,6 +974,16 @@ impl App {
             Event::Changed(live) => {
                 let new: Vec<u64> = live.iter().map(|live| live.game).filter(|game| !self.live.iter().any(|old| old.game == *game)).collect();
                 self.live = live;
+                for index in 0..self.data.accounts.len() {
+                    if let Some(live) = self.live_of(index) {
+                        let account = self.data.accounts[index].id.clone();
+                        self.forget_drops(|drop| drop.account == account);
+                        if let Some(private) = self.private.iter_mut().find(|private| private.account == account && private.game == 0) {
+                            private.game = live.game;
+                        }
+                    }
+                }
+                self.update_sound();
                 for game in new {
                     self.request_game(game);
                 }
@@ -810,6 +1004,7 @@ impl App {
                     self.save();
                 }
             }
+            Event::Lost { live, closed } => self.lost(live, closed),
         }
     }
 
@@ -1113,6 +1308,7 @@ impl App {
             self.queue.finish();
             self.advance();
         }
+        self.render_sessions();
     }
 
     fn close_join(&mut self) {
@@ -1124,6 +1320,7 @@ impl App {
 
     fn submit(&mut self) {
         let mut fields = (String::new(), String::new(), 0, false, false);
+        let mut more = (false, false);
         self.ui(|state| {
             fields = (
                 state.get_field_a().trim().to_string(),
@@ -1132,6 +1329,7 @@ impl App {
                 state.get_flag_a(),
                 state.get_flag_b(),
             );
+            more = (state.get_flag_c(), state.get_flag_d());
         });
         let (first, second, picked, flag_a, flag_b) = fields;
 
@@ -1141,6 +1339,8 @@ impl App {
             Pending::Settings => {
                 self.data.compact = flag_a;
                 self.data.tray = flag_b;
+                (self.data.quiet, self.data.alerts) = more;
+                self.update_sound();
                 self.save();
                 self.close_dialog();
                 self.render_accounts();
@@ -1253,6 +1453,8 @@ impl App {
             self.close_tab();
         }
         self.queue.waiting.retain(|launch| launch.account != account.id);
+        self.forget_drops(|drop| drop.account == account.id);
+        self.private.retain(|private| private.account != account.id);
         self.save();
         self.current = if self.current > index { self.current - 1 } else { self.current.min(self.data.accounts.len().saturating_sub(1)) };
         self.ui(|state| state.set_web(false));
@@ -1354,6 +1556,12 @@ impl App {
                 sessions::stop(live.process);
                 self.live.retain(|other| other.process != live.process);
             }
+            if let Some(drop) = self.drops.iter().find(|drop| drop.account == launch.account) {
+                drop.dismiss();
+                if !drop.closed {
+                    sessions::stop(drop.live.process);
+                }
+            }
         }
         if let [Launch { account, target: Target::Link(link) }] = launches.as_slice() {
             self.show_join(account.clone(), link);
@@ -1372,6 +1580,7 @@ impl App {
                 return;
             }
             self.queue.finish();
+            self.render_sessions();
         }
         if self.queue.step == Step::Opening {
             return;
@@ -1481,9 +1690,17 @@ impl App {
         }
         self.helper = None;
         self.close_join();
-        if !window::open_roblox(&uri) {
+        if !window::open_link(&uri) {
             self.helper_failed(number, "Windows could not open Roblox. Check that Roblox is installed.");
             return;
+        }
+        if let Some(Launch { account, target }) = self.queue.current.clone() {
+            self.private.retain(|private| private.account != account);
+            if let Target::Link(link) = target
+                && link.private
+            {
+                self.private.push(PrivateGame { account, link, game: 0 });
+            }
         }
         self.queue.step = Step::Joining;
         self.queue.since = clock::now();
@@ -1496,8 +1713,13 @@ impl App {
         }
         self.helper = None;
         self.close_join();
+        let account = self.queue.current.as_ref().map(|launch| launch.account.clone());
+        if let Some(drop) = self.drops.iter_mut().find(|drop| Some(&drop.account) == account.as_ref()) {
+            drop.tried = false;
+        }
         self.queue.finish();
         self.toast(text);
+        self.render_sessions();
         self.advance();
     }
 
@@ -1579,7 +1801,12 @@ impl App {
         if let Some(live) = self.live_of(self.current) {
             sessions::stop(live.process);
         }
-        if window::open_roblox(uri) {
+        let account = self.account().map(|account| account.id.clone()).unwrap_or_default();
+        self.private.retain(|private| private.account != account);
+        if let Some(drop) = self.drops.iter().find(|drop| drop.account == account && !drop.closed) {
+            sessions::stop(drop.live.process);
+        }
+        if window::open_link(uri) {
             self.toast(&format!("Starting Roblox as {}…", self.name()));
         } else {
             self.toast("Windows could not open Roblox. Check that Roblox is installed.");

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Label, Heading, Press, IconButton, Button, BareButton, Field, Scroll } from "widgets.slint";
-import { State, AccountRow, SessionRow } from "state.slint";
+import { State, AccountRow, SessionRow, DropRow } from "state.slint";
 
 export component Avatar inherits Rectangle {
     in property <image> source;
@@ -171,6 +171,18 @@ export component Session inherits Rectangle {
                     color: Theme.sub;
                 }
             }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    label: (root.entry.muted ? "Unmute " : "Mute ") + root.entry.name;
+                    icon: root.entry.muted ? @image-url("icons/volume-x.svg") : @image-url("icons/volume2.svg");
+                    icon-size: 18px;
+                    tint: root.entry.muted ? #ff9aa8 : #c0c6dc;
+                    clicked => {
+                        State.mute(root.entry.account);
+                    }
+                }
+            }
         }
 
         HorizontalLayout {
@@ -201,6 +213,75 @@ export component Session inherits Rectangle {
                 hover-base: #472832;
                 clicked => {
                     State.stop(root.entry.account);
+                }
+            }
+        }
+    }
+}
+
+export component Dropped inherits Rectangle {
+    in property <DropRow> entry;
+    height: 118px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: #5a3441;
+    background: #271f2b;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 13px;
+
+        HorizontalLayout {
+            height: 44px;
+            spacing: 10px;
+            Thumb {
+                source: root.entry.icon;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Heading {
+                    text: root.entry.game;
+                    font-size: 15px;
+                    height: 22px;
+                    min-width: 0;
+                }
+                Label {
+                    text: root.entry.detail;
+                    font-size: 13px;
+                    height: 19px;
+                    min-width: 0;
+                    color: #e3a9b4;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 33px;
+            spacing: 8px;
+            Button {
+                horizontal-stretch: 1;
+                height: 33px;
+                size: 13px;
+                base: #40303f;
+                hover-base: #523c4f;
+                text: root.entry.action;
+                icon: @image-url("icons/rotate-ccw.svg");
+                icon-size: 16px;
+                enabled: !root.entry.busy;
+                clicked => {
+                    State.rejoin(root.entry.account);
+                }
+            }
+            IconButton {
+                height: 33px;
+                label: "Dismiss " + root.entry.name;
+                icon: @image-url("icons/x.svg");
+                icon-size: 15px;
+                border-width: 1px;
+                border-color: #573c4a;
+                clicked => {
+                    State.dismiss(root.entry.account);
                 }
             }
         }
@@ -361,11 +442,15 @@ export component Sidebar inherits Rectangle {
                     }
                 }
 
+                for row in State.drops: Dropped {
+                    entry: row;
+                }
+
                 for row in State.sessions: Session {
                     entry: row;
                 }
 
-                if State.sessions.length == 0: Label {
+                if State.sessions.length == 0 && State.drops.length == 0: Label {
                     height: 56px;
                     horizontal-alignment: center;
                     text: "No games running";

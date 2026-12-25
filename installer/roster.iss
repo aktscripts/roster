@@ -54,6 +54,9 @@ Source: "..\ui\icons\LICENSE.txt"; DestDir: "{app}"; DestName: "ICONS-LICENSE.tx
 Name: "{autoprograms}\Roster"; Filename: "{app}\roster.exe"
 Name: "{autodesktop}\Roster"; Filename: "{app}\roster.exe"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\aktscripts.Roster"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\roster.exe"; Description: "Open Roster"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\roster.exe"; Flags: nowait; Check: WizardSilent

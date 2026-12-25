@@ -55,7 +55,7 @@ pub fn when_opened_again(action: impl Fn() + Send + 'static) {
     });
 }
 
-pub fn open_roblox(uri: &str) -> bool {
+pub fn open_link(uri: &str) -> bool {
     let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(uri), None, None, SW_SHOWNORMAL) };
     result.0 as usize > 32
 }
