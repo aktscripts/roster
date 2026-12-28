@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { Icon, Label, Heading, Press, IconButton, Button, BareButton, Scroll } from "widgets.slint";
-import { State, GameRow, ServerRow } from "state.slint";
+import { Icon, Label, Heading, Press, IconButton, Button, BareButton, Field, Scroll } from "widgets.slint";
+import { State, GameRow, ServerRow, PlayerRow } from "state.slint";
 import { Avatar, Thumb } from "sidebar.slint";
 
 component Hero inherits Rectangle {
@@ -320,6 +320,123 @@ component SectionTitle inherits HorizontalLayout {
     }
 }
 
+component Player inherits Rectangle {
+    in property <PlayerRow> entry;
+    width: 72px;
+    height: 66px;
+
+    press := Press {
+        label: "Join " + root.entry.name;
+        border-radius: 10px;
+        background: self.hover ? #ffffff0e : transparent;
+        clicked => {
+            State.join-player(root.entry.user);
+        }
+
+        VerticalLayout {
+            padding: 3px;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: center;
+                Avatar {
+                    source: root.entry.avatar;
+                    size: 40px;
+                }
+            }
+            Label {
+                text: root.entry.name;
+                font-size: 12px;
+                height: 18px;
+                min-width: 0;
+                horizontal-alignment: center;
+                color: press.hover ? white : #c4c9dc;
+            }
+        }
+    }
+
+    if press.hover || remove.hover: Rectangle {
+        x: 48px;
+        y: 0;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: remove.hover ? #6b3342 : #363c50;
+        Icon {
+            source: @image-url("icons/x.svg");
+            size: 12px;
+        }
+    }
+
+    remove := Press {
+        x: 48px;
+        y: 0;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        label: "Remove " + root.entry.name;
+        clicked => {
+            State.forget-player(root.entry.user);
+        }
+    }
+}
+
+component Players inherits Rectangle {
+    in property <bool> narrow;
+    height: root.narrow && State.players.length > 0 ? 154px : 88px;
+    background: Theme.panel;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: #2a2e40;
+
+    HorizontalLayout {
+        x: 14px;
+        y: 24px;
+        width: root.narrow ? root.width - 28px : 300px;
+        height: 40px;
+        spacing: 8px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: name.focused ? #8996ff : #363c50;
+            background: #11131e;
+            name := Field {
+                width: 100%;
+                height: 100%;
+                placeholder: "Roblox username";
+                accepted => {
+                    State.find-player(self.text);
+                }
+            }
+        }
+        Button {
+            text: State.finding ? "Finding…" : "Join";
+            enabled: !State.finding && name.text != "";
+            base: #292e42;
+            clicked => {
+                State.find-player(name.text);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: root.narrow ? 10px : 334px;
+        y: root.narrow ? 78px : 11px;
+        width: root.width - self.x - 10px;
+        height: 66px;
+        spacing: 4px;
+        alignment: start;
+        for row in State.players: Player {
+            entry: row;
+        }
+        if State.players.length == 0 && !root.narrow: Label {
+            text: "Players you join appear here.";
+            color: #afb6cb;
+        }
+    }
+}
+
 component Servers inherits VerticalLayout {
     in property <bool> tight;
     alignment: start;
@@ -523,6 +640,20 @@ export component Home inherits Scroll {
                     pad: 9px;
                     round: 36px;
                 }
+            }
+
+            SectionTitle {
+                text: "Join a player";
+                tight: root.tight;
+                Label {
+                    text: "As " + State.name;
+                    font-size: 13px;
+                    color: Theme.sub;
+                }
+            }
+
+            Players {
+                narrow: root.space - 2 * root.pad < 810px;
             }
 
             if !root.narrow: HorizontalLayout {

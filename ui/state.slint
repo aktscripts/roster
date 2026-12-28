@@ -46,6 +46,12 @@ export struct ServerRow {
     icon: image,
 }
 
+export struct PlayerRow {
+    user: string,
+    name: string,
+    avatar: image,
+}
+
 export struct Choice {
     account: int,
     name: string,
@@ -84,6 +90,8 @@ export global State {
     in property <[GameRow]> recent;
     in property <[GameRow]> history;
     in property <[ServerRow]> servers;
+    in property <[PlayerRow]> players;
+    in property <bool> finding;
     in-out property <string> notes;
     in property <string> notes-status;
 
@@ -134,6 +142,9 @@ export global State {
     callback remove-server();
     callback join-server(int);
     callback open-link(string);
+    callback find-player(string);
+    callback join-player(string);
+    callback forget-player(string);
     callback show-history();
     callback show-sessions();
     callback show-settings();

@@ -1,4 +1,5 @@
 use crate::links::{self, Link};
+use crate::store::Player;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ const PAGE_LIMIT: u64 = 2 * 1024 * 1024;
 
 pub enum Ask {
     UserId(String),
+    Player(String),
     Avatar(u64),
     Place(u64),
     Game(u64),
@@ -24,6 +26,7 @@ pub enum Ask {
 
 pub enum Answer {
     UserId(String, u64),
+    Player(String, Option<Vec<Player>>),
     Avatar(u64),
     Place(u64, u64),
     Game { game: u64, name: String, place: u64 },
@@ -71,6 +74,10 @@ fn handle(agent: &Agent, folder: &Path, ask: Ask) -> Option<Answer> {
             let user = reply["data"][0]["id"].as_u64()?;
             Some(Answer::UserId(name, user))
         }
+        Ask::Player(name) => {
+            let found = find_player(agent, &name);
+            Some(Answer::Player(name, found))
+        }
         Ask::Avatar(user) => {
             let url = format!("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={user}&size=150x150&format=Png&isCircular=false");
             let file = avatar_file(folder, user);
@@ -102,6 +109,19 @@ fn handle(agent: &Agent, folder: &Path, ask: Ask) -> Option<Answer> {
             Some(Answer::Page(url, link))
         }
     }
+}
+
+fn find_player(agent: &Agent, name: &str) -> Option<Vec<Player>> {
+    let body = json!({ "usernames": [name], "excludeBannedUsers": true });
+    let mut reply = agent.post("https://users.roblox.com/v1/usernames/users").send_json(body).ok()?;
+    let reply: Value = reply.body_mut().read_json().ok()?;
+    let read = |user: &Value| {
+        Some(Player {
+            user_id: user["id"].as_u64()?,
+            name: user["name"].as_str()?.to_string(),
+        })
+    };
+    Some(reply["data"].as_array()?.iter().filter_map(read).collect())
 }
 
 fn open_page(agent: &Agent, url: &str) -> Option<Link> {

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 const HISTORY_LIMIT: usize = 60;
 const RESUME_SECONDS: i64 = 90;
+const PLAYER_LIMIT: usize = 6;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +36,13 @@ pub struct Server {
     pub link: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Player {
+    pub user_id: u64,
+    pub name: String,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Game {
@@ -47,6 +55,7 @@ pub struct Game {
 pub struct Data {
     pub accounts: Vec<Account>,
     pub games: BTreeMap<u64, Game>,
+    pub players: Vec<Player>,
     pub compact: bool,
     pub tray: bool,
     pub quiet: bool,
@@ -59,12 +68,21 @@ impl Default for Data {
         Data {
             accounts: Vec::new(),
             games: BTreeMap::new(),
+            players: Vec::new(),
             compact: false,
             tray: true,
             quiet: false,
             alerts: true,
             has_muted: false,
         }
+    }
+}
+
+impl Data {
+    pub fn add_player(&mut self, player: Player) {
+        self.players.retain(|other| other.user_id != player.user_id);
+        self.players.insert(0, player);
+        self.players.truncate(PLAYER_LIMIT);
     }
 }
 
@@ -134,4 +152,19 @@ pub fn save(folder: &Path, data: &Data) -> std::io::Result<()> {
     let text = serde_json::to_string_pretty(data)?;
     fs::write(&temporary, text)?;
     fs::rename(temporary, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_latest_players_once_each() {
+        let mut data = Data::default();
+        for user_id in [1, 2, 3, 4, 5, 6, 7, 3] {
+            data.add_player(Player { user_id, name: format!("p{user_id}") });
+        }
+        let order: Vec<u64> = data.players.iter().map(|player| player.user_id).collect();
+        assert_eq!(order, [3, 7, 6, 5, 4, 2]);
+    }
 }

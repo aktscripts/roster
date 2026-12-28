@@ -22,6 +22,7 @@ Roster checks for a new version when it opens and every 12 hours. When there is 
 - Joins as soon as you paste a link to a game, a private server or an invite, including invites from RoPro, RoGold and similar tools
 - Launches several accounts together, into the same server if you want
 - Joins the game another of your accounts is in
+- Joins a player by username when their settings allow it, and keeps the last ones you joined one click away
 - Shows who is playing what, and stops a game with one click
 - Mutes any account, or every game in the background
 - Tells you when an account is disconnected or its game closes, with a Rejoin button

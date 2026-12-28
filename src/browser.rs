@@ -23,6 +23,7 @@ pub struct Browser {
 pub struct Handlers {
     pub launch: Box<dyn Fn(String)>,
     pub loaded: Box<dyn Fn(Option<User>)>,
+    pub said: Box<dyn Fn(String)>,
 }
 
 impl Browser {
@@ -125,7 +126,7 @@ fn connect(controller: ICoreWebView2Controller, handlers: Handlers) -> Result<Br
     unsafe {
         let page = controller.CoreWebView2()?;
         let mut token = 0;
-        let Handlers { launch, loaded } = handlers;
+        let Handlers { launch, loaded, said } = handlers;
         let loaded = Rc::new(loaded);
 
         let on_launch = LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, event| {
@@ -151,6 +152,16 @@ fn connect(controller: ICoreWebView2Controller, handlers: Handlers) -> Result<Br
             page.ExecuteScript(&HSTRING::from(READ_USER), &done)
         }));
         page.add_NavigationCompleted(&on_loaded, &mut token)?;
+
+        let on_said = WebMessageReceivedEventHandler::create(Box::new(move |_, event| {
+            let Some(event) = event else { return Ok(()) };
+            let mut text = PWSTR::null();
+            if event.TryGetWebMessageAsString(&mut text).is_ok() {
+                said(take_pwstr(text));
+            }
+            Ok(())
+        }));
+        page.add_WebMessageReceived(&on_said, &mut token)?;
 
         let on_window = NewWindowRequestedEventHandler::create(Box::new(|page, event| {
             if let (Some(page), Some(event)) = (page, event) {

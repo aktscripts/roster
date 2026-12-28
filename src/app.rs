@@ -8,10 +8,10 @@ use crate::notify::{self, Notice};
 use crate::roblox_lock::RobloxLock;
 use crate::sessions::{self, Event, Live};
 use crate::sound::{Sound, Wanted};
-use crate::store::{self, Account, Data, Game, Played, Server};
+use crate::store::{self, Account, Data, Game, Played, Player, Server};
 use crate::updater::{self, Found, Update};
 use crate::window;
-use crate::{AccountRow, AppWindow, Tray, Choice, Dialog, DropRow, GameRow, ServerRow, SessionRow, State};
+use crate::{AccountRow, AppWindow, Tray, Choice, Dialog, DropRow, GameRow, PlayerRow, ServerRow, SessionRow, State};
 use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -78,6 +78,7 @@ pub struct App {
     live: Vec<Live>,
     drops: Vec<Disconnect>,
     private: Vec<PrivateGame>,
+    finding: Option<(String, String)>,
     sound: Sound,
     lock: RobloxLock,
     art: Art,
@@ -130,6 +131,7 @@ pub fn start(ui: &AppWindow, tray: &Tray, folder: PathBuf) {
         live: Vec::new(),
         drops: Vec::new(),
         private: Vec::new(),
+        finding: None,
         sound: Sound::start(),
         lock: RobloxLock::new(),
         art: Art::default(),
@@ -322,6 +324,24 @@ fn connect(ui: &AppWindow) {
     });
     state.on_open_link(|text| {
         with(|app| app.open_link(&text));
+    });
+    state.on_find_player(|name| {
+        with(|app| app.find_player(&name));
+    });
+    state.on_join_player(|user| {
+        with(|app| {
+            let player = app.data.players.iter().find(|player| player.user_id.to_string() == user.as_str()).cloned();
+            if let (Some(player), Some(account)) = (player, app.account().map(|account| account.id.clone())) {
+                app.join_player(account, player);
+            }
+        });
+    });
+    state.on_forget_player(|user| {
+        with(|app| {
+            app.data.players.retain(|player| player.user_id.to_string() != user.as_str());
+            app.save();
+            app.render_players();
+        });
     });
     state.on_show_history(|| {
         with(|app| {
@@ -610,8 +630,75 @@ impl App {
         self.render_accounts();
         self.render_sessions();
         self.render_home();
+        self.render_players();
         self.render_hero();
         self.run_clock();
+    }
+
+    fn render_players(&mut self) {
+        let mut rows = Vec::new();
+        for player in self.data.players.clone() {
+            rows.push(PlayerRow {
+                user: player.user_id.to_string().into(),
+                avatar: self.avatar(player.user_id, 40.0),
+                name: player.name.into(),
+            });
+        }
+        let finding = self.finding.is_some();
+        self.ui(|state| {
+            state.set_players(ModelRc::new(VecModel::from(rows)));
+            state.set_finding(finding);
+        });
+    }
+
+    fn find_player(&mut self, text: &str) {
+        let name = text.trim().trim_start_matches('@').to_string();
+        let Some(account) = self.account().map(|account| account.id.clone()) else {
+            return;
+        };
+        if name.is_empty() || self.finding.is_some() {
+            return;
+        }
+        if name.len() > 20 || !name.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '_') {
+            self.toast("Type their username, not their display name.");
+            return;
+        }
+        self.finding = Some((name.clone(), account));
+        let _ = self.api.send(Ask::Player(name));
+        self.render_players();
+    }
+
+    fn found_player(&mut self, name: &str, found: Option<Vec<Player>>) {
+        let Some((_, account)) = self.finding.take_if(|(finding, _)| finding == name) else {
+            return;
+        };
+        self.render_players();
+        match found.map(|found| found.into_iter().next()) {
+            Some(Some(player)) => self.join_player(account, player),
+            Some(None) => self.toast(&format!("There is no Roblox user called {name}.")),
+            None => self.toast("Could not reach Roblox. Check your internet connection."),
+        }
+    }
+
+    fn join_player(&mut self, account: String, player: Player) {
+        self.launch(vec![Launch {
+            account,
+            target: Target::Player(player),
+        }]);
+    }
+
+    fn close_game(&mut self, account: &str) {
+        let live = self.index_of(account).and_then(|index| self.live_of(index));
+        if let Some(live) = live {
+            sessions::stop(live.process);
+            self.live.retain(|other| other.process != live.process);
+        }
+        if let Some(drop) = self.drops.iter().find(|drop| drop.account == account) {
+            drop.dismiss();
+            if !drop.closed {
+                sessions::stop(drop.live.process);
+            }
+        }
     }
 
     fn run_clock(&mut self) {
@@ -882,6 +969,9 @@ impl App {
 
     fn request_details(&mut self) {
         let mut games: Vec<u64> = self.data.games.keys().copied().collect();
+        for player in &self.data.players {
+            let _ = self.api.send(Ask::Avatar(player.user_id));
+        }
         for account in &self.data.accounts {
             if account.user_id != 0 {
                 let _ = self.api.send(Ask::Avatar(account.user_id));
@@ -920,10 +1010,12 @@ impl App {
                 self.save();
                 self.render();
             }
+            Answer::Player(name, found) => self.found_player(&name, found),
             Answer::Avatar(user) => {
                 self.art.forget(&api::avatar_file(&self.folder, user));
                 self.render_accounts();
                 self.render_home();
+                self.render_players();
             }
             Answer::Place(place, game) => {
                 self.places.push((place, game));
@@ -1467,6 +1559,7 @@ impl App {
         let handlers = Handlers {
             launch: Box::new(|_| {}),
             loaded: Box::new(|_| {}),
+            said: Box::new(|_| {}),
         };
         let name = account.name().to_string();
         browser::create(window, &self.folder, &account.id, handlers, move |browser| {
@@ -1551,16 +1644,8 @@ impl App {
 
     fn begin(&mut self, launches: Vec<Launch>) {
         for launch in &launches {
-            let live = self.index_of(&launch.account).and_then(|index| self.live_of(index));
-            if let Some(live) = live {
-                sessions::stop(live.process);
-                self.live.retain(|other| other.process != live.process);
-            }
-            if let Some(drop) = self.drops.iter().find(|drop| drop.account == launch.account) {
-                drop.dismiss();
-                if !drop.closed {
-                    sessions::stop(drop.live.process);
-                }
+            if !matches!(launch.target, Target::Player(_)) {
+                self.close_game(&launch.account);
             }
         }
         if let [Launch { account, target: Target::Link(link) }] = launches.as_slice() {
@@ -1605,8 +1690,10 @@ impl App {
         }
 
         let name = self.data.accounts[index].name().to_string();
-        if !matches!(launch.target, Target::Link(_)) {
-            self.toast(&format!("Starting Roblox as {name}…"));
+        match &launch.target {
+            Target::Link(_) => {}
+            Target::Player(player) => self.toast(&format!("Checking if {name} can join {}…", player.name)),
+            _ => self.toast(&format!("Starting Roblox as {name}…")),
         }
         self.open_helper(launch, name);
     }
@@ -1637,6 +1724,9 @@ impl App {
                 let script = script.clone();
                 let account = account.clone();
                 later(move |app| app.helper_loaded(number, &account, user, script));
+            }),
+            said: Box::new(move |text| {
+                later(move |app| app.helper_said(number, &text));
             }),
         };
 
@@ -1684,9 +1774,27 @@ impl App {
         }
     }
 
+    fn helper_said(&mut self, number: u32, text: &str) {
+        let refusal = match self.queue.current.as_ref().map(|launch| &launch.target) {
+            Some(Target::Player(player)) => player.refusal(text),
+            _ => None,
+        };
+        if let Some(refusal) = refusal {
+            self.helper_failed(number, &refusal);
+        }
+    }
+
     fn helper_launched(&mut self, number: u32, uri: String) {
         if self.queue.number != number || self.queue.step != Step::Opening {
             return;
+        }
+        if let Some(Launch { account, target: Target::Player(player) }) = self.queue.current.clone() {
+            self.close_game(&account);
+            let _ = self.api.send(Ask::Avatar(player.user_id));
+            self.toast(&format!("Joining {}…", player.name));
+            self.data.add_player(player);
+            self.save();
+            self.render_players();
         }
         self.helper = None;
         self.close_join();
@@ -1771,6 +1879,7 @@ impl App {
                     }
                 });
             }),
+            said: Box::new(|_| {}),
         };
         browser::create(window, &self.folder, &id.clone(), handlers, move |browser| {
             later(move |app| {
